@@ -1,40 +1,21 @@
 <!DOCTYPE html>
 <html lang="en">
+
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title></title>
+    <title>My Dabble</title>
     <link href="css/style.css" rel="stylesheet">
-    <script src="js/canvas-heading.js" type="module"></script>
+    <script src="js/index.js" type="module"></script>
   </head>
+
+  <header>
+    <my-element>Header</my-element>
+  </header>
   <body>
-    <h1>Heading 1</h1> 
-    <canvas-heading id="heading" level="2">Heading 2</canvas-heading>
-
-    <p class="controls">
-      <button id="start" type="button">Start</button>
-      <button id="stop" type="button" disabled>Stop</button>
-    </p>
-
-    <script type="module">
-      await customElements.whenDefined('canvas-heading');
-
-      const heading = document.querySelector('#heading');
-      const start = document.querySelector('#start');
-      const stop = document.querySelector('#stop');
-
-      start.addEventListener('click', () => heading.start());
-      stop.addEventListener('click', () => heading.stop());
-
-      // The element owns the playing state and announces it, so the buttons
-      // stay right even if something else starts or stops the heading.
-      const sync = () => {
-        start.disabled = heading.playing;
-        stop.disabled = !heading.playing;
-      };
-      heading.addEventListener('play', sync);
-      heading.addEventListener('pause', sync);
-      sync();
-    </script>
+    <my-element>Body</my-element>
   </body>
+  <footer>
+    <my-element><Footer:w></Footer:w></my-element>
+  </footer>
 </html>

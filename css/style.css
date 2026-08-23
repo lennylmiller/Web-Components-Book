@@ -1,9 +1,0 @@
-.controls {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.controls button {
-  font: inherit;
-  padding: 0.35em 1.2em;
-}
