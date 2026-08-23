@@ -1,3 +1,17 @@
+body {
+  max-width: 46rem;
+}
+
+/* Page CSS reaches the slotted inline runs, so this restyles the canvas link. */
+canvas-paragraph a {
+  color: #2f6feb;
+}
+
+canvas-paragraph code {
+  font-size: 0.9em;
+  color: #b3306b;
+}
+
 .controls {
   display: flex;
   gap: 0.5rem;

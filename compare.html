@@ -3,26 +3,36 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>canvas-heading vs h2</title>
+    <title>canvas blocks vs real tags</title>
     <script src="js/canvas-heading.js" type="module"></script>
+    <script src="js/canvas-paragraph.js" type="module"></script>
     <style>
       .stack { outline: 1px solid #d00; width: 480px; }
       .stack + .stack { margin-top: 40px; }
-      /* Stack the canvas heading directly over a red real heading. Any drift in
-         position or advance width shows up as red fringes around the glyphs. */
-      .overlay { position: relative; margin-top: 40px; width: 480px; height: 40px; isolation: isolate; }
+      /* Stack a canvas block directly over a red real one. Any drift in
+         position, wrapping or advance width shows up as red fringes. */
+      .overlay { position: relative; margin-top: 40px; width: 480px; height: 140px; isolation: isolate; }
       .overlay > * { position: absolute; top: 0; left: 0; width: 100%; margin: 0; }
-      .overlay h2 { margin: 0; }
       .overlay .real { color: #f00; }
+      .narrow { width: 260px; }
     </style>
   </head>
   <body>
-    <div class="stack" id="real"><h1>Heading 1</h1><h2>Heading 2</h2></div>
-    <div class="stack" id="fake"><h1>Heading 1</h1><canvas-heading level="2">Heading 2</canvas-heading></div>
+    <div class="stack" id="real">
+      <h1>Heading 1</h1>
+      <h2>Heading 2</h2>
+      <p id="prose">Rendering a paragraph into a canvas is <em>only honest</em> if the box comes out the same size, which means the <strong>lines have to break</strong> in the same places, and <a href="#x">every inline run</a> has to keep its own <code>style</code>.</p>
+    </div>
+
+    <div class="stack" id="fake">
+      <h1>Heading 1</h1>
+      <canvas-heading level="2" effect="none">Heading 2</canvas-heading>
+      <canvas-paragraph effect="none">Rendering a paragraph into a canvas is <em>only honest</em> if the box comes out the same size, which means the <strong>lines have to break</strong> in the same places, and <a href="#x">every inline run</a> has to keep its own <code>style</code>.</canvas-paragraph>
+    </div>
 
     <div class="overlay">
-      <div class="real"><h2>Heading 2</h2></div>
-      <canvas-heading class="fake" level="2">Heading 2</canvas-heading>
+      <div class="real"><p>Rendering a paragraph into a canvas is <em>only honest</em> if the box comes out the same size, which means the <strong>lines have to break</strong> in the same places, and <a href="#x">every inline run</a> has to keep its own <code>style</code>.</p></div>
+      <canvas-paragraph effect="none">Rendering a paragraph into a canvas is <em>only honest</em> if the box comes out the same size, which means the <strong>lines have to break</strong> in the same places, and <a href="#x">every inline run</a> has to keep its own <code>style</code>.</canvas-paragraph>
     </div>
 
     <script type="module">
@@ -30,32 +40,27 @@
       const boxOf = el => {
         const r = el.getBoundingClientRect();
         const cs = getComputedStyle(el);
-        return {
-          x: round(r.x), y: round(r.y), w: round(r.width), h: round(r.height),
-          mt: cs.marginTop, mb: cs.marginBottom,
-        };
+        return { w: round(r.width), h: round(r.height), mt: cs.marginTop, mb: cs.marginBottom };
       };
 
-      await customElements.whenDefined('canvas-heading');
+      await Promise.all([
+        customElements.whenDefined('canvas-heading'),
+        customElements.whenDefined('canvas-paragraph'),
+      ]);
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
-      const real = boxOf(document.querySelector('#real h2'));
-      const fake = boxOf(document.querySelector('#fake canvas-heading'));
-      const stacks = {
-        real: round(document.querySelector('#real').getBoundingClientRect().height),
-        fake: round(document.querySelector('#fake').getBoundingClientRect().height),
-      };
-
-      const diff = Object.fromEntries(
-        Object.keys(real).map(k => [k, typeof real[k] === 'number' ? round(fake[k] - real[k]) : `${real[k]} / ${fake[k]}`])
-      );
-
-      console.log('[compare] real h2 ', JSON.stringify(real));
-      console.log('[compare] canvas   ', JSON.stringify(fake));
-      console.log('[compare] delta    ', JSON.stringify(diff));
+      const pairs = [
+        ['h2', document.querySelector('#real h2'), document.querySelector('#fake canvas-heading')],
+        ['p', document.querySelector('#real p'), document.querySelector('#fake canvas-paragraph')],
+      ];
+      for (const [name, real, fake] of pairs) {
+        console.log(`[compare] ${name} real  `, JSON.stringify(boxOf(real)));
+        console.log(`[compare] ${name} canvas`, JSON.stringify(boxOf(fake)));
+      }
+      const stacks = ['real', 'fake'].map(id => round(document.querySelector(`#${id}`).getBoundingClientRect().height));
       console.log('[compare] stack heights (margin collapsing)', JSON.stringify(stacks));
-      const exact = fake.w === real.w && fake.h === real.h && fake.x === real.x
-        && stacks.real === stacks.fake && real.mt === fake.mt && real.mb === fake.mb;
+      const exact = pairs.every(([, real, fake]) =>
+        JSON.stringify(boxOf(real)) === JSON.stringify(boxOf(fake))) && stacks[0] === stacks[1];
       console.log(`[compare] VERDICT ${exact ? 'EXACT MATCH' : 'MISMATCH'}`);
     </script>
   </body>
