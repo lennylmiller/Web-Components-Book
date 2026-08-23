@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>canvas-heading vs h2</title>
+    <script src="js/canvas-heading.js" type="module"></script>
+    <style>
+      .stack { outline: 1px solid #d00; width: 480px; }
+      .stack + .stack { margin-top: 40px; }
+      /* Stack the canvas heading directly over a red real heading. Any drift in
+         position or advance width shows up as red fringes around the glyphs. */
+      .overlay { position: relative; margin-top: 40px; width: 480px; height: 40px; isolation: isolate; }
+      .overlay > * { position: absolute; top: 0; left: 0; width: 100%; margin: 0; }
+      .overlay h2 { margin: 0; }
+      .overlay .real { color: #f00; }
+    </style>
+  </head>
+  <body>
+    <div class="stack" id="real"><h1>Heading 1</h1><h2>Heading 2</h2></div>
+    <div class="stack" id="fake"><h1>Heading 1</h1><canvas-heading level="2">Heading 2</canvas-heading></div>
+
+    <div class="overlay">
+      <div class="real"><h2>Heading 2</h2></div>
+      <canvas-heading class="fake" level="2">Heading 2</canvas-heading>
+    </div>
+
+    <script type="module">
+      const round = n => Math.round(n * 100) / 100;
+      const boxOf = el => {
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return {
+          x: round(r.x), y: round(r.y), w: round(r.width), h: round(r.height),
+          mt: cs.marginTop, mb: cs.marginBottom,
+        };
+      };
+
+      await customElements.whenDefined('canvas-heading');
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+      const real = boxOf(document.querySelector('#real h2'));
+      const fake = boxOf(document.querySelector('#fake canvas-heading'));
+      const stacks = {
+        real: round(document.querySelector('#real').getBoundingClientRect().height),
+        fake: round(document.querySelector('#fake').getBoundingClientRect().height),
+      };
+
+      const diff = Object.fromEntries(
+        Object.keys(real).map(k => [k, typeof real[k] === 'number' ? round(fake[k] - real[k]) : `${real[k]} / ${fake[k]}`])
+      );
+
+      console.log('[compare] real h2 ', JSON.stringify(real));
+      console.log('[compare] canvas   ', JSON.stringify(fake));
+      console.log('[compare] delta    ', JSON.stringify(diff));
+      console.log('[compare] stack heights (margin collapsing)', JSON.stringify(stacks));
+      const exact = fake.w === real.w && fake.h === real.h && fake.x === real.x
+        && stacks.real === stacks.fake && real.mt === fake.mt && real.mb === fake.mb;
+      console.log(`[compare] VERDICT ${exact ? 'EXACT MATCH' : 'MISMATCH'}`);
+    </script>
+  </body>
+</html>
