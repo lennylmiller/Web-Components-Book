@@ -28,7 +28,7 @@
  * animating block still occupies exactly the space the real tag would.
  */
 
-import { buildTrace } from './layout-trace.js';
+import { buildTrace, rehydrate, validateTrace } from './layout-trace.js';
 
 const WORD = /\S+/g;
 const px = value => {
@@ -145,6 +145,9 @@ export class CanvasBlock extends HTMLElement {
   #dprQuery;
   #observer;
   #mutations;
+  #trace = null;
+  #traceState = 'none';
+  #hostStyle = null;
 
   constructor() {
     super();
@@ -176,6 +179,9 @@ export class CanvasBlock extends HTMLElement {
 
   /** Swap in a fresh probe, after the tag this element stands in for changes. */
   rebuildProbe() {
+    // A different tag means different UA styles and an entirely different
+    // layout, so whatever a trace says about the old one is now fiction.
+    this.clearLayout('probe-changed');
     const probe = document.createElement(this.probeTag);
     probe.setAttribute('aria-hidden', 'true');
     // Hidden and out of flow so it costs no layout, but still boxed and still
@@ -214,6 +220,10 @@ export class CanvasBlock extends HTMLElement {
     // DOM do change layout, so those are still watched.
     this.#mutations ??= new MutationObserver(records => {
       if (records.every(record => record.type === 'attributes' && record.target === this)) return;
+      // The light DOM changed, so a trace of the old content is stale. This is
+      // a state change rather than a repaint, which is why the filter above
+      // matters: schedule() coalesces renders, it does not coalesce this.
+      this.clearLayout('dom-changed');
       this.schedule();
     });
     this.#mutations.observe(this, {
@@ -451,6 +461,119 @@ export class CanvasBlock extends HTMLElement {
   }
 
   /**
+   * Paint from a layout somebody else computed, instead of probing for one.
+   *
+   * Returns true if the element is now painting from the trace. It can return
+   * false for reasons that are not failures: the trace may be sound but baked
+   * at a width this element is not currently at, or depend on a webfont that
+   * has not arrived. In both cases the element keeps the trace, paints
+   * correctly from the probe meanwhile, and upgrades itself when the condition
+   * clears. Read `traceState` for which.
+   */
+  setLayout(trace) {
+    const problems = validateTrace(trace);
+    if (problems.length) {
+      this.#trace = null;
+      this.#hostStyle = null;
+      this.#setTraceState('invalid');
+      console.warn('[canvas-block] trace rejected:', problems.slice(0, 5));
+      if (this.isConnected) this.render();
+      return false;
+    }
+
+    this.#trace = trace;
+    this.#hostStyle = null;
+    this.#traceState = 'none';
+    if (this.isConnected) this.render();
+    return this.#traceState === 'active';
+  }
+
+  /** Forget the trace and go back to probing. */
+  clearLayout(reason = 'cleared') {
+    if (!this.#trace) return;
+    this.#trace = null;
+    this.#hostStyle = null;
+    this.#setTraceState(reason);
+  }
+
+  /**
+   * How the last render went: 'none' (probing, no trace), 'active' (painting
+   * from the trace), or why it fell back — 'width-mismatch', 'font-missing',
+   * 'invalid', 'dom-changed', 'probe-changed', 'cleared'.
+   */
+  get traceState() {
+    return this.#traceState;
+  }
+
+  #setTraceState(state) {
+    if (this.#traceState === state) return;
+    this.#traceState = state;
+    if (state === 'active' || state === 'none') return;
+    this.dispatchEvent(new CustomEvent('trace-fallback', { detail: { reason: state } }));
+  }
+
+  /**
+   * Either the trace's layout or a fresh measurement. Every path that used to
+   * call #measure() comes through here, so the fallback rules live in exactly
+   * one place rather than being restated at each observer.
+   *
+   * The trace survives a fallback. A block narrower than the trace was baked
+   * for paints from the probe and returns to the trace if it is ever that wide
+   * again; only a real content change throws the trace away.
+   */
+  #layoutFor(width) {
+    const trace = this.#trace;
+    if (!trace) return this.#measure(width);
+
+    if (Math.abs(width - trace.containerWidth) > 0.5) {
+      this.#setTraceState('width-mismatch');
+      return this.#measure(width);
+    }
+    if (!this.#fontsReady(trace)) {
+      this.#setTraceState('font-missing');
+      return this.#measure(width);
+    }
+
+    const live = rehydrate(trace);
+    if (!live) {
+      this.#setTraceState('invalid');
+      return this.#measure(width);
+    }
+
+    // cssVar reads custom properties off a live declaration every frame. There
+    // is no probe to read them from here, so they come off the host, resolved
+    // once rather than per frame.
+    this.#hostStyle ??= getComputedStyle(this);
+    live.box.css = this.#hostStyle;
+    this.#setTraceState('active');
+    return live.box;
+  }
+
+  /**
+   * Whether every webfont the trace was measured against has actually arrived.
+   *
+   * Deliberately not document.fonts.check(): that answers "are the faces
+   * matching this family loaded", and a family with no matching face at all
+   * contributes nothing to the answer — so it returns true for a font that
+   * 404'd, which is the exact case worth catching. Asking the registered
+   * FontFace objects for their own status distinguishes loaded from absent.
+   *
+   * Families the producing page never registered are system faces. There is
+   * nothing to wait for and nothing to check.
+   */
+  #fontsReady(trace) {
+    const needed = (trace.fonts ?? []).filter(font => font.registered);
+    if (!needed.length) return true;
+
+    const faces = [...(document.fonts ?? [])];
+    return needed.every(font => faces.some(face =>
+      face.family === font.family &&
+      face.weight === font.weight &&
+      face.style === font.style &&
+      face.status === 'loaded'));
+  }
+
+  /**
    * Serialize the layout this element is currently painting.
    *
    * Measured in the real page, at the real width, with the page's own cascade
@@ -465,6 +588,9 @@ export class CanvasBlock extends HTMLElement {
   exportTrace({ source = 'chrome', id = 'final', label = 'final layout' } = {}) {
     const box = this.#box;
     if (!box || !this.#lines?.length) return null;
+    // Producing is a measurement, and a trace-fed block measured nothing. Round
+    // tripping a trace through here would only re-describe its input.
+    if (this.#trace) return null;
 
     return buildTrace({
       box,
@@ -547,7 +673,7 @@ export class CanvasBlock extends HTMLElement {
     if (!this.isConnected) return;
 
     const width = this.#width = this.getBoundingClientRect().width;
-    const box = this.#box = this.#measure(width);
+    const box = this.#box = this.#layoutFor(width);
     this.#lines = box.lines;
 
     this.#style.textContent = `:host { display: block; margin: ${box.margin}; }`;

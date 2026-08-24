@@ -10,10 +10,15 @@
  * Two things in a live measurement are object references rather than data, and
  * both are interned here:
  *
- *   - the per-run style record, which is shared by every word inside one inline
- *     element, becomes a `styleId` into `styles`;
  *   - the run itself, a DOM element compared by identity to decide where an
- *     underline starts and stops, becomes a `runId` into `runs`.
+ *     underline starts and stops, becomes a `runId` into `runs`;
+ *   - the per-run style record becomes a `styleId` on that run's entry.
+ *
+ * A word carries only its `runId`. It does not carry a `styleId`, because it
+ * cannot differ from its run's: #styleOf caches by element, so a run's style is
+ * a pure function of the run. Measured on the sample paragraph, `styles` had
+ * exactly the cardinality of `runs` and every word's style was its run's — so a
+ * per-word styleId was about 9% of the file describing something already known.
  *
  * Ids are assigned in first-seen reading order, so the same input produces the
  * same trace byte for byte and a committed trace diffs cleanly.
@@ -104,7 +109,6 @@ export function buildTrace({
     baseline: line.baseline,
     text: line.text,
     words: line.words.map(word => {
-      const styleId = internStyle(word.style);
       return {
         text: word.text,
         x: word.x,
@@ -112,8 +116,7 @@ export function buildTrace({
         width: word.width,
         height: word.height,
         baseline: word.baseline,
-        styleId,
-        runId: internRun(word.run, styleId),
+        runId: internRun(word.run, internStyle(word.style)),
       };
     }),
   }));
@@ -224,11 +227,54 @@ export function validateTrace(trace) {
         for (const field of ['x', 'top', 'width', 'height', 'baseline']) {
           if (!Number.isFinite(word[field])) fail(`${at} ${field} is not a number`);
         }
-        if (!(word.styleId in (trace.styles ?? {}))) fail(`${at} styleId "${word.styleId}" resolves to nothing`);
         if (!(word.runId in (trace.runs ?? {}))) fail(`${at} runId "${word.runId}" resolves to nothing`);
       });
     });
   }
 
   return problems;
+}
+
+/**
+ * Turn a trace back into the shape #measure() and #toLines() produce, so the
+ * paint path cannot tell a trace-fed block from a probed one.
+ *
+ * The one subtlety is run identity. #decorate walks a line and extends the
+ * current decoration stretch while `run.element === word.run`, so two adjacent
+ * links that happen to share a style must still compare unequal. Handing back
+ * one stable object per run id — not one per word, and not one per style —
+ * reproduces exactly that: equal ids give the same object, distinct ids give
+ * distinct objects.
+ *
+ * Returns null if the step does not exist. Does not touch the DOM; the caller
+ * supplies anything live the box still needs.
+ */
+export function rehydrate(trace, stepId = trace?.renderStep) {
+  const step = stepOf(trace, stepId);
+  if (!step) return null;
+
+  const styles = new Map(Object.entries(trace.styles).map(([id, style]) => [id, { ...style }]));
+  const runs = new Map(Object.entries(trace.runs).map(
+    ([id, run]) => [id, { traceRunId: id, tag: run.tag, style: styles.get(run.styleId) }]));
+
+  const lines = step.lines.map(line => ({
+    top: line.top,
+    left: line.left,
+    width: line.width,
+    height: line.height,
+    baseline: line.baseline,
+    text: line.text,
+    words: line.words.map(word => ({
+      text: word.text,
+      x: word.x,
+      top: word.top,
+      width: word.width,
+      height: word.height,
+      baseline: word.baseline,
+      style: runs.get(word.runId).style,
+      run: runs.get(word.runId),
+    })),
+  }));
+
+  return { box: { ...step.box, lines }, lines };
 }
