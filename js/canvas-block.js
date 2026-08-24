@@ -205,7 +205,15 @@ export class CanvasBlock extends HTMLElement {
     });
     this.#observer.observe(this);
 
-    this.#mutations ??= new MutationObserver(() => this.schedule());
+    // Our own attributes are already handled by attributeChangedCallback, and
+    // applySemantics() writes role and aria-level on us — so an unfiltered
+    // observer schedules a redundant re-measure on every level change. Ignore
+    // mutations that are only our own attributes. Attributes inside the light
+    // DOM do change layout, so those are still watched.
+    this.#mutations ??= new MutationObserver(records => {
+      if (records.every(record => record.type === 'attributes' && record.target === this)) return;
+      this.schedule();
+    });
     this.#mutations.observe(this, {
       childList: true, characterData: true, subtree: true, attributes: true,
     });
