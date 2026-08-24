@@ -1,0 +1,234 @@
+/**
+ * A layout trace is everything a CanvasBlock needs to paint a block, as data.
+ *
+ * The element normally answers "where does every word go?" by building a hidden
+ * probe, letting the browser lay it out, and reading the answers back. A trace
+ * is those same answers, frozen. Nothing in here computes layout; it only
+ * describes one that already happened, so a trace produced by some other engine
+ * in some other language paints through exactly the same code path.
+ *
+ * Two things in a live measurement are object references rather than data, and
+ * both are interned here:
+ *
+ *   - the per-run style record, which is shared by every word inside one inline
+ *     element, becomes a `styleId` into `styles`;
+ *   - the run itself, a DOM element compared by identity to decide where an
+ *     underline starts and stops, becomes a `runId` into `runs`.
+ *
+ * Ids are assigned in first-seen reading order, so the same input produces the
+ * same trace byte for byte and a committed trace diffs cleanly.
+ */
+
+export const TRACE_VERSION = 1;
+
+/**
+ * The fields of a run's style that the paint path reads. Deliberately not all
+ * of them: `css` and `metric` (js/canvas-block.js:303-308) exist only to build
+ * the baseline strut, and a trace already carries every baseline as an absolute
+ * number, so nothing downstream can ask for them.
+ *
+ * `fontSize`, `thickness` and `underlineOffset` are numbers, not CSS strings —
+ * #decorate does arithmetic on them. `thickness` and `underlineOffset` are
+ * null when the CSS was `auto`.
+ */
+const STYLE_FIELDS = [
+  'font', 'color', 'letterSpacing', 'wordSpacing', 'fontSize',
+  'underline', 'lineThrough', 'overline',
+  'decorationColor', 'thickness', 'underlineOffset',
+];
+
+/** The fields of #measure()'s return that live on a step's box. */
+const BOX_FIELDS = ['height', 'margin', 'font', 'color', 'direction'];
+
+const NUMBER_STYLE_FIELDS = ['fontSize'];
+const NULLABLE_NUMBER_STYLE_FIELDS = ['thickness', 'underlineOffset'];
+const BOOLEAN_STYLE_FIELDS = ['underline', 'lineThrough', 'overline'];
+
+const pick = (source, fields) => {
+  const out = {};
+  for (const field of fields) out[field] = source[field];
+  return out;
+};
+
+/**
+ * Serialize one measured layout.
+ *
+ * `box` and `lines` are exactly what #measure() and #toLines() produced, so the
+ * caller hands over live objects and gets back something JSON.stringify accepts.
+ * `tagOf` names a run for the reader's benefit: it is never used to rehydrate,
+ * only to make a trace legible when you open it.
+ */
+export function buildTrace({
+  box,
+  lines,
+  containerWidth,
+  html = null,
+  css = null,
+  source = 'chrome',
+  capHeight = null,
+  fonts = [],
+  id = 'final',
+  label = 'final layout',
+  tagOf = run => run?.localName ?? '#unknown',
+}) {
+  const styleIds = new Map();
+  const runIds = new Map();
+  const styles = {};
+  const runs = {};
+
+  const internStyle = style => {
+    let id = styleIds.get(style);
+    if (id) return id;
+    id = `s${styleIds.size}`;
+    styleIds.set(style, id);
+    styles[id] = pick(style, STYLE_FIELDS);
+    return id;
+  };
+
+  // A run's style is a pure function of the run — #styleOf caches by element —
+  // so the run's styleId is settled the first time we see it.
+  const internRun = (run, styleId) => {
+    let id = runIds.get(run);
+    if (id) return id;
+    id = `r${runIds.size}`;
+    runIds.set(run, id);
+    runs[id] = { tag: tagOf(run), styleId };
+    return id;
+  };
+
+  const tracedLines = lines.map(line => ({
+    top: line.top,
+    left: line.left,
+    width: line.width,
+    height: line.height,
+    baseline: line.baseline,
+    text: line.text,
+    words: line.words.map(word => {
+      const styleId = internStyle(word.style);
+      return {
+        text: word.text,
+        x: word.x,
+        top: word.top,
+        width: word.width,
+        height: word.height,
+        baseline: word.baseline,
+        styleId,
+        runId: internRun(word.run, styleId),
+      };
+    }),
+  }));
+
+  return {
+    version: TRACE_VERSION,
+    source,
+    containerWidth,
+    input: { html, css },
+    fonts,
+    styles,
+    runs,
+    renderStep: id,
+    steps: [{
+      id,
+      label,
+      box: { ...pick(box, BOX_FIELDS), capHeight },
+      lines: tracedLines,
+    }],
+  };
+}
+
+/** The step a trace paints, or undefined if `renderStep` names nothing. */
+export function stepOf(trace, id = trace?.renderStep) {
+  return trace?.steps?.find(step => step.id === id);
+}
+
+/**
+ * Structural check. Returns a list of problems, empty when the trace is sound.
+ *
+ * Every step is checked, not only the rendered one, so a trace cannot be
+ * accepted now and fail later when a scrubber moves off the first step. The
+ * cross-step box check is not fussiness: the canvas is sized from box.height
+ * and the host margin is written from box.margin, so steps that disagree would
+ * resize the element mid-scrub and reflow the page under the reader.
+ */
+export function validateTrace(trace) {
+  const problems = [];
+  const fail = message => problems.push(message);
+
+  if (!trace || typeof trace !== 'object') return ['trace is not an object'];
+  if (trace.version !== TRACE_VERSION) {
+    fail(`unsupported version ${trace.version} (expected ${TRACE_VERSION})`);
+  }
+  if (!Number.isFinite(trace.containerWidth) || trace.containerWidth <= 0) {
+    fail(`containerWidth is not a positive number: ${trace.containerWidth}`);
+  }
+  if (!trace.styles || typeof trace.styles !== 'object') fail('styles map missing');
+  if (!trace.runs || typeof trace.runs !== 'object') fail('runs map missing');
+  if (!Array.isArray(trace.steps) || trace.steps.length === 0) {
+    return [...problems, 'steps is missing or empty'];
+  }
+  if (!stepOf(trace)) fail(`renderStep "${trace.renderStep}" names no step`);
+
+  for (const [id, style] of Object.entries(trace.styles ?? {})) {
+    for (const field of STYLE_FIELDS) {
+      if (!(field in style)) fail(`styles.${id} missing ${field}`);
+    }
+    for (const field of NUMBER_STYLE_FIELDS) {
+      if (!Number.isFinite(style[field])) fail(`styles.${id}.${field} is not a number`);
+    }
+    for (const field of NULLABLE_NUMBER_STYLE_FIELDS) {
+      if (style[field] !== null && !Number.isFinite(style[field])) {
+        fail(`styles.${id}.${field} is neither a number nor null`);
+      }
+    }
+    for (const field of BOOLEAN_STYLE_FIELDS) {
+      if (typeof style[field] !== 'boolean') fail(`styles.${id}.${field} is not a boolean`);
+    }
+  }
+
+  for (const [id, run] of Object.entries(trace.runs ?? {})) {
+    if (!(run.styleId in (trace.styles ?? {}))) {
+      fail(`runs.${id}.styleId "${run.styleId}" resolves to nothing`);
+    }
+  }
+
+  const first = trace.steps[0];
+  for (const step of trace.steps) {
+    const where = `step "${step.id}"`;
+    if (!step.box) { fail(`${where} has no box`); continue; }
+    for (const field of BOX_FIELDS) {
+      if (step.box[field] === undefined) fail(`${where} box missing ${field}`);
+    }
+    if (!Number.isFinite(step.box.height) || step.box.height <= 0) {
+      fail(`${where} box.height is not a positive number: ${step.box.height}`);
+    }
+    if (step !== first) {
+      // Steps that resize the block would reflow the page mid-scrub.
+      if (step.box.height !== first.box.height) fail(`${where} box.height differs from the first step`);
+      if (step.box.margin !== first.box.margin) fail(`${where} box.margin differs from the first step`);
+    }
+    if (!Array.isArray(step.lines) || step.lines.length === 0) {
+      fail(`${where} has no lines`);
+      continue;
+    }
+    step.lines.forEach((line, i) => {
+      for (const field of ['top', 'left', 'width', 'height', 'baseline']) {
+        if (!Number.isFinite(line[field])) fail(`${where} line ${i} ${field} is not a number`);
+      }
+      if (!Array.isArray(line.words) || line.words.length === 0) {
+        fail(`${where} line ${i} has no words`);
+        return;
+      }
+      line.words.forEach((word, j) => {
+        const at = `${where} line ${i} word ${j}`;
+        if (typeof word.text !== 'string' || !word.text) fail(`${at} has no text`);
+        for (const field of ['x', 'top', 'width', 'height', 'baseline']) {
+          if (!Number.isFinite(word[field])) fail(`${at} ${field} is not a number`);
+        }
+        if (!(word.styleId in (trace.styles ?? {}))) fail(`${at} styleId "${word.styleId}" resolves to nothing`);
+        if (!(word.runId in (trace.runs ?? {}))) fail(`${at} runId "${word.runId}" resolves to nothing`);
+      });
+    });
+  }
+
+  return problems;
+}

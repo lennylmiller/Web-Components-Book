@@ -28,6 +28,8 @@
  * animating block still occupies exactly the space the real tag would.
  */
 
+import { buildTrace } from './layout-trace.js';
+
 const WORD = /\S+/g;
 const px = value => {
   const n = parseFloat(value);
@@ -446,6 +448,98 @@ export class CanvasBlock extends HTMLElement {
       line.text = line.words.map(word => word.text).join(' ');
     }
     return lines;
+  }
+
+  /**
+   * Serialize the layout this element is currently painting.
+   *
+   * Measured in the real page, at the real width, with the page's own cascade
+   * applied — that is the whole reason this lives on the element rather than in
+   * a standalone producer. The light DOM is slotted, not cloned, so that page
+   * rules like `canvas-paragraph a { … }` reach it; a producer holding its own
+   * host outside the document would inherit none of that and bake a trace
+   * measured in a style context the figure will never be painted in.
+   *
+   * Returns null when the element has not measured yet.
+   */
+  exportTrace({ source = 'chrome', id = 'final', label = 'final layout' } = {}) {
+    const box = this.#box;
+    if (!box || !this.#lines?.length) return null;
+
+    return buildTrace({
+      box,
+      lines: this.#lines,
+      containerWidth: this.#width,
+      html: this.innerHTML,
+      // The Chrome producer has no CSS source to point at: the cascade comes
+      // from the page, not from a string this element owns. The Java engine
+      // fills this with the subset it was actually given.
+      css: null,
+      source,
+      capHeight: this.#capHeight(box.font),
+      fonts: this.#fontsUsed(),
+      id,
+      label,
+      tagOf: run => (run === this.#slot ? '#slot' : run.localName),
+    });
+  }
+
+  /**
+   * Cap height for the block's own font, so an effect does not have to measure
+   * it live. `pacman` derives it from ctx.measureText('H') today, which reads
+   * whichever face the reader actually got rather than the one the trace was
+   * baked against.
+   */
+  #capHeight(font) {
+    const ctx = this.#ctx;
+    const before = ctx.font;
+    ctx.font = font;
+    const ascent = ctx.measureText('H').actualBoundingBoxAscent;
+    ctx.font = before;
+    return Number.isFinite(ascent) ? ascent : null;
+  }
+
+  /**
+   * Every font family the trace depends on, with the sizes it is used at, so a
+   * consumer can check availability before painting words at coordinates that
+   * only hold for those faces.
+   *
+   * `src` is null for families this page did not register itself: a FontFace
+   * does not expose the source it was built from, and system families have no
+   * source at all. Whatever registers the webfonts owns that field.
+   */
+  #fontsUsed() {
+    const seen = new Map();
+    for (const line of this.#lines) {
+      for (const word of line.words) {
+        const run = word.run;
+        if (seen.has(run)) { seen.get(run).sizes.add(word.style.fontSize); continue; }
+        const cs = getComputedStyle(run);
+        seen.set(run, {
+          family: cs.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''),
+          weight: cs.fontWeight,
+          style: cs.fontStyle,
+          sizes: new Set([word.style.fontSize]),
+        });
+      }
+    }
+
+    const registered = new Map();
+    document.fonts?.forEach(face => registered.set(`${face.family}|${face.weight}|${face.style}`, face));
+
+    const faces = new Map();
+    for (const { family, weight, style, sizes } of seen.values()) {
+      const key = `${family}|${weight}|${style}`;
+      const face = faces.get(key) ?? { family, weight, style, src: null, sizesPx: new Set() };
+      for (const size of sizes) face.sizesPx.add(size);
+      faces.set(key, face);
+    }
+
+    return [...faces.values()].map(face => ({
+      ...face,
+      registered: registered.has(`${face.family}|${face.weight}|${face.style}`),
+      sizesPx: [...face.sizesPx].sort((a, b) => a - b),
+    }));
   }
 
   /** Re-measure, resize the bitmap, and repaint. */
