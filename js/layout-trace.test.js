@@ -220,3 +220,121 @@ test('validateTrace survives garbage without throwing', () => {
     assert.ok(validateTrace(junk).length > 0);
   }
 });
+
+// ---------------------------------------------------------------------------
+// Hostile traces. A trace is fetched at runtime and may come from an engine
+// this code has never seen, so validateTrace is a trust boundary. Every case
+// below was found by an adversarial review that ran them, not by reasoning
+// about them, and every one validated CLEAN before these checks existed.
+// ---------------------------------------------------------------------------
+
+test('a runId from the prototype chain does not resolve', () => {
+  // `in` walks the prototype, so runs["toString"] used to validate clean and
+  // then throw at paint, because rehydrate builds its Map from Object.entries.
+  const t = trace();
+  stepOf(t).lines[0].words[0].runId = 'toString';
+  assert.match(validateTrace(t).join(' '), /runId "toString" resolves to nothing/);
+});
+
+test('a styleId from the prototype chain does not resolve', () => {
+  const t = trace();
+  Object.values(t.runs)[0].styleId = 'constructor';
+  assert.match(validateTrace(t).join(' '), /styleId "constructor" resolves to nothing/);
+});
+
+test('rehydrate never receives a trace that validated with an inherited id', () => {
+  for (const key of ['toString', 'constructor', 'valueOf', 'hasOwnProperty', '__proto__']) {
+    const t = trace();
+    stepOf(t).lines[0].words[0].runId = key;
+    assert.notEqual(validateTrace(t).length, 0, `${key} slipped through validation`);
+  }
+});
+
+test('box.margin must be a plain px length list', () => {
+  // It is interpolated into a shadow <style> rule, so anything else can close
+  // the declaration and append rules to the host page.
+  const t = trace();
+  stepOf(t).box.margin = '0px; } :host { position: fixed; inset: 0; background: red';
+  assert.match(validateTrace(t).join(' '), /box\.margin is not a plain px length list/);
+});
+
+test('box.margin accepts the shapes a real margin actually takes', () => {
+  for (const margin of ['0px', '16px 0px', '16px 0px 16px', '16px 0px 16px 0px', '-4px 0px']) {
+    const t = trace();
+    stepOf(t).box.margin = margin;
+    assert.deepEqual(validateTrace(t), [], `rejected a legitimate margin: ${margin}`);
+  }
+});
+
+test('box.height is bounded', () => {
+  // Past this a canvas silently loses its backing store: no exception, and
+  // every later draw is a no-op against a permanently blank block.
+  const t = trace();
+  stepOf(t).box.height = 1e9;
+  assert.match(validateTrace(t).join(' '), /box\.height exceeds/);
+});
+
+test('a negative capHeight is rejected', () => {
+  // It reaches ctx.arc() as a radius, which throws inside the animation loop.
+  const t = trace();
+  stepOf(t).box.capHeight = -50;
+  assert.match(validateTrace(t).join(' '), /capHeight is not a non-negative number/);
+});
+
+test('a null capHeight is still fine', () => {
+  const t = trace();
+  stepOf(t).box.capHeight = null;
+  assert.deepEqual(validateTrace(t), []);
+});
+
+test('fonts must be an array when present', () => {
+  const t = trace();
+  t.fonts = 'nope';
+  assert.match(validateTrace(t).join(' '), /fonts must be an array/);
+});
+
+test('box.direction must be ltr or rtl', () => {
+  const t = trace();
+  stepOf(t).box.direction = 'sideways';
+  assert.match(validateTrace(t).join(' '), /direction is not ltr or rtl/);
+});
+
+test('box.font and box.color must be non-empty strings', () => {
+  for (const field of ['font', 'color']) {
+    const t = trace();
+    stepOf(t).box[field] = '';
+    assert.match(validateTrace(t).join(' '), new RegExp(`box\\.${field} is not a non-empty string`));
+  }
+});
+
+test('style string fields must actually be strings', () => {
+  for (const field of ['font', 'color', 'decorationColor', 'letterSpacing', 'wordSpacing']) {
+    const t = trace();
+    Object.values(t.styles)[0][field] = 42;
+    assert.match(validateTrace(t).join(' '), new RegExp(`${field} is not a string`));
+  }
+});
+
+test('decoration lengths are bounded', () => {
+  // An unbounded thickness fills the whole canvas with decorationColor.
+  const t = trace();
+  Object.values(t.styles)[0].thickness = 1e6;
+  assert.match(validateTrace(t).join(' '), /thickness is out of range/);
+});
+
+test('a trace with no renderStep and no step ids does not validate', () => {
+  // undefined === undefined would otherwise match an anonymous step.
+  const t = trace();
+  delete t.renderStep;
+  delete t.steps[0].id;
+  assert.notEqual(validateTrace(t).length, 0);
+});
+
+test('the committed trace still validates clean', async () => {
+  // The one that actually ships. If hardening the validator broke real data,
+  // this is where it shows up.
+  const { readFile } = await import('node:fs/promises');
+  const committed = JSON.parse(await readFile(new URL('../traces/paragraph-prose-480.trace.json', import.meta.url), 'utf8'));
+  assert.deepEqual(validateTrace(committed), []);
+  assert.ok(rehydrate(committed).lines.length > 0);
+});

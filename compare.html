@@ -44,8 +44,21 @@
       <canvas-paragraph effect="none">Rendering a paragraph into a canvas is <em>only honest</em> if the box comes out the same size, which means the <strong>lines have to break</strong> in the same places, and <a href="#x">every inline run</a> has to keep its own <code>style</code>.</canvas-paragraph>
     </div>
 
+    <!-- Default FAIL. If the module below throws, no verdict is written and
+         this is what remains on the page -- an aborted run must not look like
+         a clean one to someone skimming. -->
+    <p id="verdict" style="font: 700 1rem/1.4 system-ui; padding: 0.5em 0.8em; background: #b3306b; color: #fff;">
+      FAIL — the check did not finish
+    </p>
+
     <script type="module">
       const round = n => Math.round(n * 100) / 100;
+      const verdict = pass => {
+        const el = document.getElementById('verdict');
+        el.textContent = pass ? 'PASS — boxes match and the trace round trip is lossless'
+                              : 'FAIL — see the console';
+        el.style.background = pass ? '#1a7f4b' : '#b3306b';
+      };
       const boxOf = el => {
         const r = el.getBoundingClientRect();
         const cs = getComputedStyle(el);
@@ -110,6 +123,12 @@
       const results = [];
       for (const [name, source, twin] of traced) {
         const trace = source.exportTrace();
+        // Strip the twin's light DOM before arming it. With its content still
+        // in place the twin can PROBE its way to a pixel-identical canvas, so
+        // a zero diff would prove nothing about the trace path -- the harness
+        // would pass even if setLayout did nothing at all. Empty, the only way
+        // it can paint these words is from the trace.
+        twin.replaceChildren();
         const armed = twin.setLayout(trace);
         results.push({ name, trace, twin, source, armed });
       }
@@ -117,6 +136,10 @@
 
       let clean = true;
       for (const { name, trace, twin, source, armed } of results) {
+        if (twin.childNodes.length !== 0) {
+          clean = false;
+          console.log(`[trace] ${name} SETUP ERROR — twin still has light DOM, the diff proves nothing`);
+        }
         const pixels = pixelDiff(source.canvas, twin.canvas);
         // Secondary signal: not a real check, but it localises a failure to a
         // word once the pixel diff has already gone red.
@@ -128,10 +151,12 @@
         clean &&= ok;
         console.log(`[trace] ${name}`, JSON.stringify({
           state: twin.traceState, bytes: JSON.stringify(trace).length,
+          lightDomNodes: twin.childNodes.length,
           words: to.length, differingPixels: pixels, maxWordDrift: drift,
         }));
       }
       console.log('[trace] VERDICT', clean ? 'LOSSLESS ROUND TRIP' : 'TRACE DRIFT');
+      verdict(exact && clean);
 </script>
   </body>
 </html>

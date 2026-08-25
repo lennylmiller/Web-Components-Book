@@ -56,6 +56,23 @@ const WORD_FIELDS = ['text', 'x', 'top', 'width', 'height', 'baseline'];
 const LINE_NUMERIC = ['top', 'left', 'width', 'height', 'baseline'];
 const WORD_NUMERIC = ['x', 'top', 'width', 'height', 'baseline'];
 
+/**
+ * A trace is fetched at runtime and may come from an engine this code has
+ * never seen, so validateTrace is a trust boundary, not a typo-catcher. The
+ * bounds below exist because several fields reach APIs that either allocate or
+ * parse: box.height sizes a canvas bitmap, box.margin is interpolated into a
+ * stylesheet, and the decoration lengths become fillRect extents.
+ */
+const MAX_BOX_HEIGHT_PX = 20000;   // beyond this a canvas silently loses its backing store
+const MAX_DECORATION_PX = 200;
+const LENGTH_LIST = /^-?\d+(\.\d+)?px( -?\d+(\.\d+)?px){0,3}$/;
+const DIRECTIONS = new Set(['ltr', 'rtl']);
+
+/** Own-property lookup. `in` walks the prototype chain, so `runs["toString"]`
+ *  would "resolve" during validation and then be absent when rehydrate builds
+ *  its Map from Object.entries -- validating clean and throwing at paint. */
+const has = (object, key) => Object.hasOwn(object ?? {}, key);
+
 const NUMBER_STYLE_FIELDS = ['fontSize'];
 const NULLABLE_NUMBER_STYLE_FIELDS = ['thickness', 'underlineOffset'];
 const BOOLEAN_STYLE_FIELDS = ['underline', 'lineThrough', 'overline'];
@@ -140,6 +157,7 @@ export function buildTrace({
 
 /** The step a trace paints, or undefined if `renderStep` names nothing. */
 export function stepOf(trace, id = trace?.renderStep) {
+  if (id === undefined) return undefined;
   return trace?.steps?.find(step => step.id === id);
 }
 
@@ -165,6 +183,9 @@ export function validateTrace(trace) {
   }
   if (!trace.styles || typeof trace.styles !== 'object') fail('styles map missing');
   if (!trace.runs || typeof trace.runs !== 'object') fail('runs map missing');
+  if (trace.fonts !== undefined && !Array.isArray(trace.fonts)) {
+    fail('fonts must be an array when present');
+  }
   if (!Array.isArray(trace.steps) || trace.steps.length === 0) {
     return [...problems, 'steps is missing or empty'];
   }
@@ -178,9 +199,15 @@ export function validateTrace(trace) {
       if (!Number.isFinite(style[field])) fail(`styles.${id}.${field} is not a number`);
     }
     for (const field of NULLABLE_NUMBER_STYLE_FIELDS) {
-      if (style[field] !== null && !Number.isFinite(style[field])) {
+      if (style[field] === null) continue;
+      if (!Number.isFinite(style[field])) {
         fail(`styles.${id}.${field} is neither a number nor null`);
+      } else if (style[field] < 0 || style[field] > MAX_DECORATION_PX) {
+        fail(`styles.${id}.${field} is out of range: ${style[field]}`);
       }
+    }
+    for (const field of ['font', 'color', 'decorationColor', 'letterSpacing', 'wordSpacing']) {
+      if (typeof style[field] !== 'string') fail(`styles.${id}.${field} is not a string`);
     }
     for (const field of BOOLEAN_STYLE_FIELDS) {
       if (typeof style[field] !== 'boolean') fail(`styles.${id}.${field} is not a boolean`);
@@ -188,7 +215,7 @@ export function validateTrace(trace) {
   }
 
   for (const [id, run] of Object.entries(trace.runs ?? {})) {
-    if (!(run.styleId in (trace.styles ?? {}))) {
+    if (!has(trace.styles, run.styleId)) {
       fail(`runs.${id}.styleId "${run.styleId}" resolves to nothing`);
     }
   }
@@ -202,6 +229,30 @@ export function validateTrace(trace) {
     }
     if (!Number.isFinite(step.box.height) || step.box.height <= 0) {
       fail(`${where} box.height is not a positive number: ${step.box.height}`);
+    } else if (step.box.height > MAX_BOX_HEIGHT_PX) {
+      // Sizing a canvas past this drops the backing store silently: no
+      // exception, and every later draw is a no-op against a blank block.
+      fail(`${where} box.height exceeds ${MAX_BOX_HEIGHT_PX}: ${step.box.height}`);
+    }
+    // margin is interpolated into a shadow <style> rule, so anything that is
+    // not plainly a length list can close the declaration and append its own.
+    if (typeof step.box.margin !== 'string' || !LENGTH_LIST.test(step.box.margin.trim())) {
+      fail(`${where} box.margin is not a plain px length list: ${JSON.stringify(step.box.margin)}`);
+    }
+    for (const field of ['font', 'color']) {
+      if (typeof step.box[field] !== 'string' || !step.box[field]) {
+        fail(`${where} box.${field} is not a non-empty string`);
+      }
+    }
+    if (!DIRECTIONS.has(step.box.direction)) {
+      fail(`${where} box.direction is not ltr or rtl: ${JSON.stringify(step.box.direction)}`);
+    }
+    if (step.box.capHeight !== null && step.box.capHeight !== undefined) {
+      if (!Number.isFinite(step.box.capHeight) || step.box.capHeight < 0) {
+        // A negative one reaches ctx.arc() as a radius and throws inside the
+        // animation loop, which strands the element mid-frame.
+        fail(`${where} box.capHeight is not a non-negative number: ${step.box.capHeight}`);
+      }
     }
     if (step !== first) {
       // Steps that resize the block would reflow the page mid-scrub.
@@ -226,7 +277,7 @@ export function validateTrace(trace) {
         for (const field of WORD_NUMERIC) {
           if (!Number.isFinite(word[field])) fail(`${at} ${field} is not a number`);
         }
-        if (!(word.runId in (trace.runs ?? {}))) fail(`${at} runId "${word.runId}" resolves to nothing`);
+        if (!has(trace.runs, word.runId)) fail(`${at} runId "${word.runId}" resolves to nothing`);
       });
     });
   }

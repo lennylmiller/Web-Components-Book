@@ -79,7 +79,9 @@ export class CanvasBlock extends HTMLElement {
       const cap = box.capHeight ?? ctx.measureText('H').actualBoundingBoxAscent;
       const centre = line => line.baseline - cap / 2;
       const room = centre(lines[0]) - lines[0].top;
-      const radius = Math.min(cap * 0.8, room, lines[0].height - room);
+      // A tight line-height can make (height - room) negative on perfectly
+      // honest content, and ctx.arc throws on a negative radius.
+      const radius = Math.max(0, Math.min(cap * 0.8, room, lines[0].height - room));
       const pad = radius * 1.2;   // run-up before the first letter and past the last
 
       // He crosses the lines in reading order, so the run is their total width.
@@ -297,7 +299,16 @@ export class CanvasBlock extends HTMLElement {
     this.#started = performance.now();
     const tick = now => {
       if (!this.#playing) return;
-      this.#paint(now - this.#started);
+      try {
+        this.#paint(now - this.#started);
+      } catch (error) {
+        // Without this the chain dies but #playing stays true, and start()
+        // returns early forever: the block is frozen mid-frame and its Start
+        // button never re-enables.
+        console.error('[canvas-block] effect threw, stopping the loop:', error);
+        this.stop();
+        return;
+      }
       this.#loop = requestAnimationFrame(tick);
     };
     this.#loop = requestAnimationFrame(tick);
@@ -515,6 +526,12 @@ export class CanvasBlock extends HTMLElement {
       return false;
     }
 
+    // Arming a trace acknowledges the light DOM as it stands right now. Without
+    // this, mutations made just before the call are still queued and arrive
+    // afterwards, and the observer discards the trace that was set in between --
+    // so the ordinary "set the content, then arm it" sequence silently fails.
+    this.#mutations?.takeRecords();
+
     this.#trace = trace;
     this.#hostStyle = null;
     this.#setTraceState('none');
@@ -568,8 +585,20 @@ export class CanvasBlock extends HTMLElement {
       return this.#measure(width);
     }
 
-    const live = rehydrate(trace);
+    // validateTrace already guaranteed the step exists, so a falsy return was
+    // unreachable -- but rehydrate can still throw on a trace that satisfies
+    // the validator and not the rehydrator. Degrade to the probe instead of
+    // letting it escape through render() and connectedCallback(), which would
+    // leave the element with a trace it can never paint and no way back.
+    let live;
+    try {
+      live = rehydrate(trace);
+    } catch (error) {
+      console.warn('[canvas-block] trace could not be rehydrated:', error);
+      live = null;
+    }
     if (!live) {
+      this.#trace = null;
       this.#setTraceState('invalid');
       return this.#measure(width);
     }
@@ -596,7 +625,8 @@ export class CanvasBlock extends HTMLElement {
    * nothing to wait for and nothing to check.
    */
   #fontsReady(trace) {
-    const needed = (trace.fonts ?? []).filter(font => font.registered);
+    const fonts = Array.isArray(trace.fonts) ? trace.fonts : [];
+    const needed = fonts.filter(font => font && font.registered);
     if (!needed.length) return true;
 
     const faces = [...(document.fonts ?? [])];
