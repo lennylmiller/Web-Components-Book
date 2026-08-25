@@ -30,6 +30,15 @@
       <canvas-paragraph effect="none">Rendering a paragraph into a canvas is <em>only honest</em> if the box comes out the same size, which means the <strong>lines have to break</strong> in the same places, and <a href="#x">every inline run</a> has to keep its own <code>style</code>.</canvas-paragraph>
     </div>
 
+    <!-- Same content again, but painted from a serialized trace rather than from
+         a live probe. If the trace round trip is lossless these pixels are
+         identical to the stack above, and the verdict below says so. -->
+    <div class="stack" id="traced">
+      <h1>Heading 1</h1>
+      <canvas-heading level="2" effect="none">Heading 2</canvas-heading>
+      <canvas-paragraph effect="none">Rendering a paragraph into a canvas is <em>only honest</em> if the box comes out the same size, which means the <strong>lines have to break</strong> in the same places, and <a href="#x">every inline run</a> has to keep its own <code>style</code>.</canvas-paragraph>
+    </div>
+
     <div class="overlay">
       <div class="real"><p>Rendering a paragraph into a canvas is <em>only honest</em> if the box comes out the same size, which means the <strong>lines have to break</strong> in the same places, and <a href="#x">every inline run</a> has to keep its own <code>style</code>.</p></div>
       <canvas-paragraph effect="none">Rendering a paragraph into a canvas is <em>only honest</em> if the box comes out the same size, which means the <strong>lines have to break</strong> in the same places, and <a href="#x">every inline run</a> has to keep its own <code>style</code>.</canvas-paragraph>
@@ -61,7 +70,56 @@
       console.log('[compare] stack heights (margin collapsing)', JSON.stringify(stacks));
       const exact = pairs.every(([, real, fake]) =>
         JSON.stringify(boxOf(real)) === JSON.stringify(boxOf(fake))) && stacks[0] === stacks[1];
-      console.log(`[compare] VERDICT ${exact ? 'EXACT MATCH' : 'MISMATCH'}`);
-    </script>
+      console.log('[compare] VERDICT', exact ? 'EXACT MATCH' : 'DRIFT');
+
+      // ---- trace round trip -------------------------------------------------
+      // Serialize each probed block, feed it back to a twin, and diff the two
+      // canvases pixel for pixel. A per-word coordinate check would only ever
+      // catch serialization precision, because the twin's coordinates ARE the
+      // trace. Pixels also catch a style field that failed to survive the round
+      // trip -- a dropped letterSpacing or decorationColor moves glyphs and
+      // rules without moving a single number the trace carries.
+      const pixelDiff = (a, b) => {
+        if (a.width !== b.width || a.height !== b.height) return Infinity;
+        const data = c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        const [x, y] = [data(a), data(b)];
+        let differing = 0;
+        for (let i = 0; i < x.length; i += 4) {
+          if (x[i] !== y[i] || x[i + 1] !== y[i + 1] || x[i + 2] !== y[i + 2] || x[i + 3] !== y[i + 3]) differing++;
+        }
+        return differing;
+      };
+
+      const traced = [
+        ['h2', document.querySelector('#fake canvas-heading'), document.querySelector('#traced canvas-heading')],
+        ['p', document.querySelector('#fake canvas-paragraph'), document.querySelector('#traced canvas-paragraph')],
+      ];
+
+      const results = [];
+      for (const [name, source, twin] of traced) {
+        const trace = source.exportTrace();
+        const armed = twin.setLayout(trace);
+        results.push({ name, trace, twin, source, armed });
+      }
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+      let clean = true;
+      for (const { name, trace, twin, source, armed } of results) {
+        const pixels = pixelDiff(source.canvas, twin.canvas);
+        // Secondary signal: not a real check, but it localises a failure to a
+        // word once the pixel diff has already gone red.
+        const words = a => a.lines.flatMap(l => l.words);
+        const [from, to] = [words(source.layout), words(twin.layout)];
+        const drift = from.length !== to.length ? Infinity : from.reduce((worst, word, i) =>
+          Math.max(worst, Math.abs(word.x - to[i].x), Math.abs(word.baseline - to[i].baseline)), 0);
+        const ok = armed && twin.traceState === 'active' && pixels === 0 && drift === 0;
+        clean &&= ok;
+        console.log(`[trace] ${name}`, JSON.stringify({
+          state: twin.traceState, bytes: JSON.stringify(trace).length,
+          words: to.length, differingPixels: pixels, maxWordDrift: drift,
+        }));
+      }
+      console.log('[trace] VERDICT', clean ? 'LOSSLESS ROUND TRIP' : 'TRACE DRIFT');
+</script>
   </body>
 </html>

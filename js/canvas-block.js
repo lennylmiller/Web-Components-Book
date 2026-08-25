@@ -58,7 +58,7 @@ export class CanvasBlock extends HTMLElement {
      * he is drawn on top — so the "eaten" text is really just the block with a
      * bite taken out of it.
      */
-    pacman(ctx, { lines, width, time, drawText, cssVar }) {
+    pacman(ctx, { lines, width, time, box, drawText, cssVar }) {
       if (!lines.length) return;
       const SPEED = Number(cssVar('--pacman-speed', 95));   // px per second
       const PAUSE = 700;                                    // ms of empty board
@@ -66,7 +66,10 @@ export class CanvasBlock extends HTMLElement {
 
       // Pac-Man is sized to the capital letters he is eating, and kept inside
       // his own line box so he never spills into the line above or below.
-      const cap = ctx.measureText('H').actualBoundingBoxAscent;
+      // Prefer the cap height the trace was measured with. Measuring here reads
+      // whichever face the reader actually got, which is not necessarily the one
+      // the word positions were computed against.
+      const cap = box.capHeight ?? ctx.measureText('H').actualBoundingBoxAscent;
       const centre = line => line.baseline - cap / 2;
       const room = centre(lines[0]) - lines[0].top;
       const radius = Math.min(cap * 0.8, room, lines[0].height - room);
@@ -175,6 +178,21 @@ export class CanvasBlock extends HTMLElement {
   /** Whether the animation loop is running. */
   get playing() {
     return this.#playing;
+  }
+
+  /**
+   * The layout this element is currently painting, for tests and overlays.
+   *
+   * Live objects, not a copy: `words` still hold the run references #decorate
+   * compares by identity, which is the thing a harness most needs to check.
+   */
+  get layout() {
+    return { box: this.#box, lines: this.#lines };
+  }
+
+  /** The canvas being painted, so a harness can diff pixels against another. */
+  get canvas() {
+    return this.#canvas;
   }
 
   /** Swap in a fresh probe, after the tag this element stands in for changes. */
