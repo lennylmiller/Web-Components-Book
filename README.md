@@ -51,12 +51,24 @@ probe of the equivalent real tag, so the block occupies exactly the space a
 real `<p>` or `<h2>` would, and page CSS still reaches the inline runs.
 
 **Methods:** `start()`, `stop()`, `setLayout(trace)`, `clearLayout(reason)`,
-`exportTrace(options)`, `rebuildProbe()`, `render()`.
+`exportTrace(options)`, `rebuildProbe()`, `schedule()`, `render()`.
+`schedule()` coalesces a burst of invalidation into one re-layout, so call it
+rather than `render()` when several things change at once.
 
 **Getters:** `playing`, `layout`, `canvas`, `traceState`, `probeTag`.
 
 **Events:** `play` and `pause` when the animation loop starts or stops, and
 `trace-fallback` (with `detail.reason`) when a trace stops being used.
+
+**Subclassing.** Extend `CanvasBlock`, give it a `probeTag` getter naming the
+real tag to measure against, and override `applySemantics()` to set whatever
+ARIA the tag needs. That is the whole of what `<canvas-heading>` adds.
+
+**Imports.** Importing an element module defines its element as a side effect.
+Each one also re-exports its class and the base, so you can reach them without
+a second import: `js/canvas-heading.js` gives `{ CanvasHeading, CanvasBlock }`,
+`js/canvas-paragraph.js` gives `{ CanvasParagraph, CanvasBlock }`, and
+`js/effects/xray.js` registers the `xray` effect and re-exports `{ CanvasBlock }`.
 
 ## Effects
 
@@ -150,7 +162,7 @@ index.html              canvas demo
 xray.html               trace-fed paragraph with the xray overlay
 compare.html            pixel-diff harness
 hello-element.html      my-element demo
-css/style.css           page styles for all four
+css/style.css           page styles (compare.html carries its own)
 js/canvas-block.js      the base class: measure, paint, trace
 js/canvas-heading.js    <canvas-heading>
 js/canvas-paragraph.js  <canvas-paragraph>
