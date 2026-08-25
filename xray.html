@@ -6,15 +6,21 @@
     <title>a paragraph nobody measured</title>
     <link href="css/style.css" rel="stylesheet">
     <!-- The overlay must register before the elements upgrade: an unknown effect
-         name falls through to plain text at canvas-block.js:542 without an error,
+         name falls through to plain text at canvas-block.js:788 without an error,
          so a late import shows a page with no overlay and a clean console. -->
     <script src="js/effects/xray.js" type="module"></script>
     <script src="js/canvas-paragraph.js" type="module"></script>
     <style>
       /* The trace was baked at 480px. A block at any other width falls back to
          probing, so figures are pinned and the page scrolls instead of relaying
-         out underneath them. */
-      .figure { width: 480px; max-width: 100%; }
+         out underneath them.
+
+         Do NOT add max-width: 100% here. It looks like responsible responsive
+         CSS and it blanks this demo on a phone: the figure shrinks below 480px,
+         #layoutFor falls back to the probe, and this element has no light DOM
+         for the probe to measure. The .scroll wrapper is what handles small
+         screens -- it scrolls the figure rather than re-laying it out. */
+      .figure { width: 480px; }   /* NOT max-width: 100% -- see note above */
       .scroll { overflow-x: auto; }
       .note { color: #555; font-size: 0.9rem; max-width: 480px; }
       #state { font-family: monospace; }
@@ -51,7 +57,7 @@
       el.setLayout(trace);
       document.getElementById('mount').append(el);
 
-      // Effects only run while the loop is playing (canvas-block.js:542), so a
+      // Effects only run while the loop is playing (canvas-block.js:788), so a
       // static overlay still needs start(). The xray effect ignores `time`.
       el.start();
 

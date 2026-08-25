@@ -13,7 +13,7 @@
  * overlay that cannot tell where its numbers came from.
  *
  * Import this before the element modules. A missing effect name falls through
- * to plain text at canvas-block.js:542 without an error, so an import that
+ * to plain text at canvas-block.js:788 without an error, so an import that
  * lands late produces a page with no overlay and nothing in the console.
  */
 

@@ -28,7 +28,7 @@ export const TRACE_VERSION = 1;
 
 /**
  * The fields of a run's style that the paint path reads. Deliberately not all
- * of them: `css` and `metric` (js/canvas-block.js:303-308) exist only to build
+ * of them: `css` and `metric` (js/canvas-block.js:341-346) exist only to build
  * the baseline strut, and a trace already carries every baseline as an absolute
  * number, so nothing downstream can ask for them.
  *

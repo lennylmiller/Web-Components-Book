@@ -1,5 +1,10 @@
 /**
- * Tests for the layout trace schema. Run with:  node --test js/
+ * Tests for the layout trace schema.
+ *
+ *   node --test js/layout-trace.test.js
+ *
+ * CLAUDE.md has the glob form that runs every test file. It is not repeated
+ * here because the glob contains a star-slash, which would close this comment.
  *
  * No dependencies and no config: node --test discovers *.test.js on its own.
  * Everything here is pure data, so none of it needs a DOM. The parts that do
@@ -12,7 +17,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TRACE_VERSION, buildTrace, rehydrate, stepOf, validateTrace } from './layout-trace.js';
 
-/** A style record shaped exactly like the one #styleOf caches (canvas-block.js:296-317). */
+/** A style record shaped exactly like the one #styleOf caches (canvas-block.js:326-358). */
 const style = (over = {}) => ({
   font: '400 16px Times', color: 'rgb(0, 0, 0)',
   letterSpacing: 'normal', wordSpacing: 'normal', fontSize: 16,
