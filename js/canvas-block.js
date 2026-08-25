@@ -43,6 +43,13 @@ export class CanvasBlock extends HTMLElement {
   static defaultEffect = 'pacman';
 
   /**
+   * How far a block's width may sit from the width a trace was baked at before
+   * the trace stops applying. Container widths land on fractional pixels often
+   * enough that an exact match would reject traces that are actually fine.
+   */
+  static WIDTH_TOLERANCE_PX = 0.5;
+
+  /**
    * An effect paints one frame. Return a fillStyle to just recolour the text
    * and let the element draw it; or draw the frame yourself (using info.drawText
    * when you want the normal glyphs) and return nothing. Add your own with
@@ -481,12 +488,18 @@ export class CanvasBlock extends HTMLElement {
   /**
    * Paint from a layout somebody else computed, instead of probing for one.
    *
-   * Returns true if the element is now painting from the trace. It can return
-   * false for reasons that are not failures: the trace may be sound but baked
-   * at a width this element is not currently at, or depend on a webfont that
-   * has not arrived. In both cases the element keeps the trace, paints
-   * correctly from the probe meanwhile, and upgrades itself when the condition
-   * clears. Read `traceState` for which.
+   * Returns whether the trace was ACCEPTED, not whether it is currently being
+   * painted. Those differ, and conflating them is a trap: an element that is
+   * not in the document yet has not rendered, so it cannot be painting from
+   * anything -- and arming a block before connecting it is the supported way
+   * to guarantee the first paint never probes. xray.html does exactly that.
+   *
+   * A trace can also be accepted and not painting because it was baked at a
+   * width this element is not currently at, or depends on a webfont that has
+   * not arrived. In both cases the element keeps the trace, paints correctly
+   * from the probe meanwhile, and upgrades itself when the condition clears.
+   *
+   * `traceState` is the answer to "what is it painting from right now".
    */
   setLayout(trace) {
     const problems = validateTrace(trace);
@@ -494,16 +507,19 @@ export class CanvasBlock extends HTMLElement {
       this.#trace = null;
       this.#hostStyle = null;
       this.#setTraceState('invalid');
-      console.warn('[canvas-block] trace rejected:', problems.slice(0, 5));
+      const shown = problems.slice(0, 5);
+      const rest = problems.length - shown.length;
+      console.warn('[canvas-block] trace rejected:', shown,
+        ...(rest > 0 ? [`(+${rest} more)`] : []));
       if (this.isConnected) this.render();
       return false;
     }
 
     this.#trace = trace;
     this.#hostStyle = null;
-    this.#traceState = 'none';
+    this.#setTraceState('none');
     if (this.isConnected) this.render();
-    return this.#traceState === 'active';
+    return this.#trace === trace;
   }
 
   /** Forget the trace and go back to probing. */
@@ -543,7 +559,7 @@ export class CanvasBlock extends HTMLElement {
     const trace = this.#trace;
     if (!trace) return this.#measure(width);
 
-    if (Math.abs(width - trace.containerWidth) > 0.5) {
+    if (Math.abs(width - trace.containerWidth) > CanvasBlock.WIDTH_TOLERANCE_PX) {
       this.#setTraceState('width-mismatch');
       return this.#measure(width);
     }

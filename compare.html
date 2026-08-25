@@ -95,6 +95,18 @@
         ['p', document.querySelector('#fake canvas-paragraph'), document.querySelector('#traced canvas-paragraph')],
       ];
 
+      // The prose is copy-pasted across the stacks, and the pixel diff below is
+      // only meaningful if the copies are byte-identical: a one-character typo
+      // in one of them would fail as TRACE DRIFT and point at the trace code
+      // rather than at the typo. Cheaper to say so than to debug it later.
+      const prose = new Set(
+        [...document.querySelectorAll('#real p, #fake canvas-paragraph, #traced canvas-paragraph')]
+          .map(el => el.textContent.replace(/\s+/g, ' ').trim()));
+      if (prose.size !== 1) {
+        console.log('[trace] VERDICT SETUP ERROR — the paragraph copies differ;',
+          prose.size, 'distinct texts. Fix the markup before trusting the diff.');
+      }
+
       const results = [];
       for (const [name, source, twin] of traced) {
         const trace = source.exportTrace();

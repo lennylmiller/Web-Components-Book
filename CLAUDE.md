@@ -38,3 +38,20 @@ ES modules do not load over `file://`.
 ```bash
 python3 -m http.server 8931   # then open http://127.0.0.1:8931/compare.html
 ```
+
+## Regenerating a committed trace
+
+`traces/*.trace.json` are generated, not hand-written, and the numbers in them
+are specific to the machine that baked them (its default serif, its font
+metrics). To rebake `traces/paragraph-prose-480.trace.json`:
+
+1. Serve the repo and open `compare.html`. Its `#fake canvas-paragraph` is the
+   480px-wide source of truth for this trace.
+2. In the console: `copy(JSON.stringify(document.querySelector('#fake canvas-paragraph').exportTrace(), null, 1))`
+3. Paste over the file.
+
+Three places pin the width and must agree: the filename, `containerWidth`
+inside the JSON, and `.figure { width: 480px }` in `xray.html`. Nothing
+enforces that, so change all three together. A trace baked at one width and
+rendered at another falls back to probing, and `xray.html` has no light DOM for
+the probe to measure, so it renders nothing at all.

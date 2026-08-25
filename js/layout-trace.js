@@ -28,7 +28,7 @@ export const TRACE_VERSION = 1;
 
 /**
  * The fields of a run's style that the paint path reads. Deliberately not all
- * of them: `css` and `metric` (js/canvas-block.js:341-346) exist only to build
+ * of them: `css` and `metric`, built inside #styleOf, exist only to build
  * the baseline strut, and a trace already carries every baseline as an absolute
  * number, so nothing downstream can ask for them.
  *
@@ -44,6 +44,17 @@ const STYLE_FIELDS = [
 
 /** The fields of #measure()'s return that live on a step's box. */
 const BOX_FIELDS = ['height', 'margin', 'font', 'color', 'direction'];
+
+/**
+ * Line and word geometry. Named once so that buildTrace, validateTrace and
+ * rehydrate cannot drift apart: adding a field in one and forgetting it in
+ * another fails silently, because the trace still validates and only shows up
+ * as moved glyphs in compare.html's pixel diff.
+ */
+const LINE_FIELDS = ['top', 'left', 'width', 'height', 'baseline', 'text'];
+const WORD_FIELDS = ['text', 'x', 'top', 'width', 'height', 'baseline'];
+const LINE_NUMERIC = ['top', 'left', 'width', 'height', 'baseline'];
+const WORD_NUMERIC = ['x', 'top', 'width', 'height', 'baseline'];
 
 const NUMBER_STYLE_FIELDS = ['fontSize'];
 const NULLABLE_NUMBER_STYLE_FIELDS = ['thickness', 'underlineOffset'];
@@ -102,23 +113,11 @@ export function buildTrace({
   };
 
   const tracedLines = lines.map(line => ({
-    top: line.top,
-    left: line.left,
-    width: line.width,
-    height: line.height,
-    baseline: line.baseline,
-    text: line.text,
-    words: line.words.map(word => {
-      return {
-        text: word.text,
-        x: word.x,
-        top: word.top,
-        width: word.width,
-        height: word.height,
-        baseline: word.baseline,
-        runId: internRun(word.run, internStyle(word.style)),
-      };
-    }),
+    ...pick(line, LINE_FIELDS),
+    words: line.words.map(word => ({
+      ...pick(word, WORD_FIELDS),
+      runId: internRun(word.run, internStyle(word.style)),
+    })),
   }));
 
   return {
@@ -214,7 +213,7 @@ export function validateTrace(trace) {
       continue;
     }
     step.lines.forEach((line, i) => {
-      for (const field of ['top', 'left', 'width', 'height', 'baseline']) {
+      for (const field of LINE_NUMERIC) {
         if (!Number.isFinite(line[field])) fail(`${where} line ${i} ${field} is not a number`);
       }
       if (!Array.isArray(line.words) || line.words.length === 0) {
@@ -224,7 +223,7 @@ export function validateTrace(trace) {
       line.words.forEach((word, j) => {
         const at = `${where} line ${i} word ${j}`;
         if (typeof word.text !== 'string' || !word.text) fail(`${at} has no text`);
-        for (const field of ['x', 'top', 'width', 'height', 'baseline']) {
+        for (const field of WORD_NUMERIC) {
           if (!Number.isFinite(word[field])) fail(`${at} ${field} is not a number`);
         }
         if (!(word.runId in (trace.runs ?? {}))) fail(`${at} runId "${word.runId}" resolves to nothing`);
@@ -255,22 +254,12 @@ export function rehydrate(trace, stepId = trace?.renderStep) {
 
   const styles = new Map(Object.entries(trace.styles).map(([id, style]) => [id, { ...style }]));
   const runs = new Map(Object.entries(trace.runs).map(
-    ([id, run]) => [id, { traceRunId: id, tag: run.tag, style: styles.get(run.styleId) }]));
+    ([id, run]) => [id, { tag: run.tag, style: styles.get(run.styleId) }]));
 
   const lines = step.lines.map(line => ({
-    top: line.top,
-    left: line.left,
-    width: line.width,
-    height: line.height,
-    baseline: line.baseline,
-    text: line.text,
+    ...pick(line, LINE_FIELDS),
     words: line.words.map(word => ({
-      text: word.text,
-      x: word.x,
-      top: word.top,
-      width: word.width,
-      height: word.height,
-      baseline: word.baseline,
+      ...pick(word, WORD_FIELDS),
       style: runs.get(word.runId).style,
       run: runs.get(word.runId),
     })),

@@ -12,16 +12,12 @@
  * layout that arrived as JSON exactly the same way. That is the test: an
  * overlay that cannot tell where its numbers came from.
  *
- * Import this before the element modules. A missing effect name falls through
- * to plain text at canvas-block.js:788 without an error, so an import that
- * lands late produces a page with no overlay and nothing in the console.
+ * Import this before the element modules. When a named effect is missing,
+ * #paint falls through to plain text without an error, so an import that lands
+ * late produces a page with no overlay and nothing in the console to explain it.
  */
 
 import { CanvasBlock } from '../canvas-block.js';
-
-if (!CanvasBlock) {
-  throw new Error('xray: CanvasBlock is not available. Import js/canvas-block.js first.');
-}
 
 const PALETTE = {
   block: 'rgba(20, 120, 220, 0.85)',
