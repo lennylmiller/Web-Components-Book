@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>my-element: a component that knows where it is</title>
+    <link href="css/style.css" rel="stylesheet">
+    <script src="js/index.js" type="module"></script>
+  </head>
+  <body>
+    <!-- Moved here from index.html when the canvas layout work landed, so both
+         chapters keep a working page. Two fixes came with the move: a stray
+         "<Footer:w>" (a :w typed into the file mid-save) is gone, and header
+         and footer are inside <body> rather than siblings of it — the parser
+         relocated them anyway, so this only makes the source say what the
+         document already was. -->
+    <header>
+      <my-element>Header</my-element>
+    </header>
+
+    <main>
+      <my-element>Main</my-element>
+    </main>
+
+    <footer>
+      <my-element>Footer</my-element>
+    </footer>
+  </body>
+</html>
