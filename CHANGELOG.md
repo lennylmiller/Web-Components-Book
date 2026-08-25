@@ -24,7 +24,7 @@ describe a layout.
   `index.html`, kept as its own page so both chapters have somewhere to live. Two
   fixes came with the move: a stray `<Footer:w>` is gone, and `header`/`footer`
   now sit inside `body`.
-- **Tests.** 23 of them over the trace schema, using Node's built-in runner. No
+- **Tests.** 38 of them over the trace schema, using Node's built-in runner. No
   dependencies and no config: `node --test 'js/**/*.test.js'`.
 - **A trace round-trip check in `compare.html`.** It diffs the canvas pixel by
   pixel against a probe-measured twin, so a schema regression fails loudly instead

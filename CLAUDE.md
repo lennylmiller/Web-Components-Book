@@ -1,5 +1,8 @@
 # Web-Components-Book
 
+Start with [README.md](README.md) for the pages, the elements, the effects, the
+trace API, and how to serve the repo. This file covers the agent-specific bits.
+
 ## Skill routing
 
 When the user's request matches an available skill, invoke it via the Skill tool. When in doubt, invoke the skill.
