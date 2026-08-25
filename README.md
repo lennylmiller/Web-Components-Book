@@ -137,6 +137,16 @@ Read `traceState` to find out what a block is painting from right now:
 Only a real content change discards a trace. A width change or a missing font
 falls back to probing and upgrades again when the condition clears.
 
+**`active` is not a promise that the text is right.** A trace stores absolute x
+positions computed against particular font metrics. `#fontsReady` only checks
+families the page registered itself, so a trace naming a system font the reader
+does not have will paint every word at the right x and the wrong width: overlaps
+and gaps, three lines that look nearly correct, nothing in the console, and
+`traceState` reporting `active` throughout. The committed trace names `Times`,
+which is macOS-specific. Two open P1s in [TODOS.md](TODOS.md) track this and a
+related deadlock for registered webfonts. If a trace-fed figure looks subtly
+wrong, suspect the fonts before the geometry.
+
 Committed traces live in `traces/`. They are generated, not hand-written, and
 their numbers are specific to the machine that baked them. See
 [CLAUDE.md](CLAUDE.md) for how to rebake one and which three places pin the
