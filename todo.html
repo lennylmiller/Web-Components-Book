@@ -159,15 +159,120 @@
         if (!li || event.target.localName !== 'canvas-checkbox') return;
         const todo = todos.find(item => item.id === li.dataset.id);
         commit(toggle(todos, li.dataset.id), `${todo.done ? 'Reopened' : 'Done'}: "${todo.text}"`);
+        celebrate(li, !todo.done);
       });
 
-      list.addEventListener('click', event => {
-        const button = event.target.closest('canvas-button.delete');
-        const li = button?.closest('li[data-id]');
-        if (!li) return;
-        const todo = todos.find(item => item.id === li.dataset.id);
-        commit(remove(todos, li.dataset.id), `Deleted "${todo.text}"`);
-      });
+      // Ticking a box plays a boing and sends the text on a ricochet: it
+      // slams into the Delete button, flies back and hits the checkbox, then
+      // settles with a few random rebounds off the checkbox. Unticking runs
+      // it the other way round (checkbox first, then Delete, rebounds off
+      // Delete) under a boing whose pitch rises instead of falling. Only the
+      // text moves, and only by a transform, so no box changes size and no
+      // painted control repaints. The path is measured fresh each time from
+      // where the painted text actually ends, so short and long todos both
+      // connect, and the rebounds are random so no two runs look alike.
+      const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+      let audio;
+
+      function celebrate(li, done) {
+        boing(done);
+        if (reducedMotion.matches) return;
+        const paragraph = li.querySelector('canvas-paragraph');
+        const { keyframes, duration } = ricochet(li, paragraph, !done);
+        paragraph.animate(keyframes, { duration, fill: 'none' });
+      }
+
+      const between = (lo, hi) => lo + Math.random() * (hi - lo);
+
+      function ricochet(li, paragraph, reverse) {
+        const checkbox = li.querySelector('canvas-checkbox').getBoundingClientRect();
+        const del = li.querySelector('canvas-button.delete').getBoundingClientRect();
+        const host = paragraph.getBoundingClientRect();
+
+        // The light DOM is slotted into a hidden probe <p> at the page origin,
+        // so a Range over it gives the laid-out text; its width is the distance
+        // from the probe's left edge to the text's right edge.
+        const range = document.createRange();
+        range.selectNodeContents(paragraph);
+        const text = range.getBoundingClientRect();
+        const probe = paragraph.shadowRoot?.querySelector('p')?.getBoundingClientRect();
+        const textWidth = probe ? text.right - probe.left : text.width;
+
+        const toDelete = Math.max(0, del.left - (host.left + textWidth));
+        const toCheckbox = Math.max(0, host.left - checkbox.right);
+        const span = toDelete + toCheckbox;
+
+        // Translate positions the text passes through. Two scripted hits, one
+        // on each neighbour, then two to four random rebounds off the wall it
+        // ends up against, each a random fraction of the last, then home.
+        const [first, wall] = reverse ? [-toCheckbox, toDelete] : [toDelete, -toCheckbox];
+        const away = reverse ? -1 : 1;
+        const stops = [0, first, wall];
+        let amplitude = span * between(0.12, 0.35);
+        const rebounds = 2 + Math.floor(Math.random() * 3);
+        for (let i = 0; i < rebounds; i++) {
+          stops.push(wall + away * Math.min(amplitude, span), wall);
+          amplitude *= between(0.3, 0.6);
+        }
+        stops.push(0);
+
+        // Keyframe offsets follow distance travelled, so the text moves at a
+        // roughly even pace instead of crawling through the short legs.
+        const legs = stops.slice(1).map((x, i) => Math.abs(x - stops[i]));
+        const total = legs.reduce((sum, leg) => sum + leg, 0) || 1;
+        let travelled = 0;
+        const keyframes = stops.map((x, i) => {
+          if (i > 0) travelled += legs[i - 1];
+          return {
+            transform: `translateX(${x.toFixed(2)}px)`,
+            offset: Math.min(1, travelled / total),
+            // Speed up into the two scripted hits; ease through the rebounds.
+            easing: i < 2 ? 'ease-in' : 'ease-in-out',
+          };
+        });
+        const duration = 300 + total * between(0.45, 0.7);
+        return { keyframes, duration };
+      }
+
+      // A spring: a sine whose pitch sweeps and wobbles as it settles, under a
+      // fast attack and a long decay. Ticking sweeps down (a boing); unticking
+      // sweeps up (the same boing, inverted). Synthesised here so there is no
+      // asset to fetch. The context is created inside the change handler,
+      // which is a user gesture, so autoplay policy lets it start.
+      function boing(down) {
+        try {
+          audio ??= new (window.AudioContext || window.webkitAudioContext)();
+          if (audio.state === 'suspended') audio.resume();
+          const t = audio.currentTime;
+          const osc = audio.createOscillator();
+          const wobble = audio.createOscillator();
+          const wobbleGain = audio.createGain();
+          const gain = audio.createGain();
+          const [from, to] = down ? [880, 140] : [140, 880];
+          const [wobbleFrom, wobbleTo] = down ? [14, 4] : [4, 14];
+
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(from, t);
+          osc.frequency.exponentialRampToValueAtTime(to, t + 0.45);
+
+          wobble.type = 'sine';
+          wobble.frequency.setValueAtTime(wobbleFrom, t);
+          wobble.frequency.exponentialRampToValueAtTime(wobbleTo, t + 0.45);
+          wobbleGain.gain.setValueAtTime(120, t);
+          wobbleGain.gain.exponentialRampToValueAtTime(10, t + 0.45);
+          wobble.connect(wobbleGain).connect(osc.frequency);
+
+          gain.gain.setValueAtTime(0.0001, t);
+          gain.gain.exponentialRampToValueAtTime(0.35, t + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+
+          osc.connect(gain).connect(audio.destination);
+          osc.start(t);
+          wobble.start(t);
+          osc.stop(t + 0.5);
+          wobble.stop(t + 0.5);
+        } catch { /* no Web Audio: the bounce still happens */ }
+      }
 
       /** Reconcile the list by id, so a just-toggled checkbox keeps focus. */
       function render() {
