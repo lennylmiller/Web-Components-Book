@@ -30,6 +30,8 @@ Any static server works. There is nothing to compile first.
 | `xray.html` | A paragraph with no light DOM at all. Three lines and 39 words come entirely from `traces/paragraph-prose-480.trace.json`, with the `xray` overlay drawing the line boxes, baselines and word bounds on top. |
 | `compare.html` | The test harness. It diffs a canvas block against a real `<p>` pixel by pixel, then diffs a trace-fed block against a probe-measured twin. Watch the console for `VERDICT EXACT MATCH` and `VERDICT LOSSLESS ROUND TRIP`. |
 | `hello-element.html` | `<my-element>`, a component that reads the landmark it was dropped into and introduces itself accordingly. The plainest custom element in the book. |
+| `todo.html` | A todo list where every control is painted: `<canvas-input>`, `<canvas-button>`, `<canvas-checkbox>`, and a `<canvas-paragraph>` per item. A real form, `required`, `FormData`, and localStorage. Ends with an honest account of what canvas can and cannot do for a form. |
+| `documents.html` | UML views of `index.html` and the modules it loads: a dependency graph, the class diagram, and sequence and state diagrams for load, Start/Stop and re-layout. The one page that fetches something from outside the repo (Mermaid, to render the diagrams). |
 
 ## The elements
 
@@ -105,6 +107,77 @@ Effects read these custom properties: `--pacman-speed`, `--pacman-color`,
 `--heading-highlight`, `--xray-block`, `--xray-line`, `--xray-baseline`,
 `--xray-word`.
 
+## Form controls
+
+`todo.html` asks whether the same idea makes a usable form. It does, on one
+condition: the canvas only paints.
+
+```html
+<form>
+  <canvas-input name="text" placeholder="What needs doing?" required></canvas-input>
+  <canvas-checkbox name="done" checked></canvas-checkbox>
+  <canvas-button type="submit">Add</canvas-button>
+</form>
+```
+
+Each one extends `CanvasControl` (`js/canvas-control.js`). A real `<input>`,
+`<input type="checkbox">` or `<button>` lives in the shadow root, in normal
+flow, at opacity zero. It has focus, it is in the accessibility tree, and it
+receives every click, key, paste, IME composition and autofill. Its box is the
+box the host takes up. The canvas sits on top with `pointer-events: none` and
+paints the control's state: value or placeholder, selection, a blinking caret,
+a tick, hover and focus rings.
+
+The hosts are form-associated (`ElementInternals`), so a plain `<form>` sees
+them as its own controls: `new FormData(form)` carries their values,
+`required` blocks submission with the browser's own bubble, `form.reset()`
+restores defaults, a disabled `<fieldset>` disables them, and `<label for>`
+focuses them. A control in a shadow root is not a control of the outer form,
+so Enter in a `<canvas-input>` and a click on a `submit` `<canvas-button>` are
+routed through the host's `form.requestSubmit()`.
+
+Put a `debug` attribute on any control to see the native layer under the
+painted one, the way `xray` shows a paragraph's layout: the paint goes half
+transparent and the real control shows through in red with a dashed outline.
+`todo.html` has a checkbox that does this for every control on the page.
+Inspect a control and you will find that real `<input>` in the shadow root;
+the canvas has `pointer-events: none`, so a right-click lands on it too.
+
+**`<canvas-input>`** forwards `placeholder`, `autocomplete`, `inputmode`,
+`maxlength`, `minlength`, `pattern`, `readonly`, `spellcheck`, `enterkeyhint`
+and `required` to the real input. Properties: `value`, `defaultValue`,
+`selectionStart`, `selectionEnd`, `setSelectionRange()`, `select()`. Events:
+`input` and `change` from the host.
+
+**`<canvas-checkbox>`**: `checked`, `defaultChecked`, `value` (default `on`);
+contributes nothing to `FormData` while unchecked, like the native one.
+
+**`<canvas-button>`**: `type` is `submit` (default), `reset` or `button`. The
+light DOM is the label and is slotted into the real button, so the accessible
+name is real.
+
+All three: `form`, `labels`, `validity`, `validationMessage`,
+`checkValidity()`, `reportValidity()`, `focus()`.
+
+Custom properties: `--canvas-control-bg`, `--canvas-control-border`,
+`--canvas-control-radius`, `--canvas-focus`, `--canvas-invalid`,
+`--canvas-selection`, `--canvas-caret`, `--canvas-placeholder`,
+`--canvas-input-padding`, `--canvas-button-padding`, `--canvas-button-bg`,
+`--canvas-button-bg-hover`, `--canvas-button-bg-active`,
+`--canvas-button-radius`, `--canvas-checkbox-size`, `--canvas-checkbox-radius`,
+`--canvas-accent`, `--canvas-tick`.
+
+What canvas cannot do, and `todo.html` says so on the page: the native caret
+and selection are invisible, so the painted ones track `selectionStart` and
+`selectionEnd` and can be one event behind; the caret's x is `measureText` of
+the text before it, exact for left-to-right text and an approximation for
+bidirectional scripts; spellcheck squiggles, autofill tint and the platform
+caret are not painted; find-in-page never matches painted text; password,
+number and date inputs, `<select>` and `<textarea>` are not built.
+
+`js/todo-store.js` is the list as pure data (`load`, `save`, `add`, `toggle`,
+`remove`), with the storage passed in, so it is covered by `node --test`.
+
 ## Layout traces
 
 A trace is the whole layout as JSON: every word position, line break, baseline
@@ -162,8 +235,8 @@ Node's built-in runner. No dependencies and no config. Keep the quotes: without
 the glob, `node --test js/` tries to execute `canvas-block.js` as a test file
 and it references `HTMLElement`, which does not exist in Node.
 
-That covers the trace schema. Anything needing a DOM is covered by
-`compare.html` in a browser.
+That covers the trace schema and the todo store. Anything needing a DOM is
+covered by `compare.html` in a browser, and by opening `todo.html`.
 
 ## Repo layout
 
@@ -172,10 +245,18 @@ index.html              canvas demo
 xray.html               trace-fed paragraph with the xray overlay
 compare.html            pixel-diff harness
 hello-element.html      my-element demo
-css/style.css           page styles (compare.html carries its own)
+todo.html               painted form controls + localStorage todo list
+documents.html          UML views of index.html and its modules
+css/style.css           page styles (compare.html and todo.html carry their own)
 js/canvas-block.js      the base class: measure, paint, trace
 js/canvas-heading.js    <canvas-heading>
 js/canvas-paragraph.js  <canvas-paragraph>
+js/canvas-control.js    the form-control base: real control under a canvas
+js/canvas-input.js      <canvas-input>
+js/canvas-button.js     <canvas-button>
+js/canvas-checkbox.js   <canvas-checkbox>
+js/todo-store.js        the todo list as pure data
+js/todo-store.test.js   node --test coverage of the store
 js/layout-trace.js      trace schema, validation, rehydration
 js/layout-trace.test.js node --test coverage of the schema
 js/effects/xray.js      the xray effect

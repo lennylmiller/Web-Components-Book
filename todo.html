@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>A todo list, painted</title>
+    <link href="css/style.css" rel="stylesheet">
+    <script src="js/canvas-input.js" type="module"></script>
+    <script src="js/canvas-button.js" type="module"></script>
+    <script src="js/canvas-checkbox.js" type="module"></script>
+    <script src="js/canvas-paragraph.js" type="module"></script>
+    <style>
+      .note { color: #555; font-size: 0.9rem; }
+      .add { display: flex; gap: 0.5rem; align-items: stretch; margin: 1.5rem 0; }
+      .add canvas-input { flex: 1; }
+      .visually-hidden {
+        position: absolute; width: 1px; height: 1px; overflow: hidden;
+        clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+      }
+      #list { padding: 0; margin: 0; }
+      #list li {
+        display: flex; align-items: center; gap: 0.6rem; list-style: none;
+        padding: 0.35rem 0; border-bottom: 1px solid #eee;
+      }
+      /* Page rules beat the shadow :host margin, so the paragraph sits flush. */
+      #list canvas-paragraph { flex: 1; margin: 0; }
+      #list li.done canvas-paragraph { color: #777; }
+      #list .delete { --canvas-button-padding: 0.2em 0.7em; font-size: 0.9rem; }
+      #empty { color: #777; font-style: italic; }
+      #empty[hidden] { display: none; }
+      #status { font-family: monospace; font-size: 0.85rem; color: #555; }
+      section { margin-top: 3rem; max-width: 46rem; }
+      section h2 { font-size: 1.2rem; }
+      section ul { padding-left: 1.2rem; }
+      section li { margin: 0.3rem 0; }
+    </style>
+  </head>
+  <body>
+    <h1>A todo list, painted</h1>
+
+    <p class="note">
+      Every control on this page is <em>drawn</em> by a <code>&lt;canvas&gt;</code>:
+      the pixels you see in the text box, the buttons, the checkboxes and the
+      list items are painted, the same way <code>index.html</code> paints its
+      paragraph. But inspect one and you will find a real <code>&lt;input&gt;</code>
+      or <code>&lt;button&gt;</code> inside the shadow root, at opacity zero,
+      sitting under the canvas. That is what you are actually typing into,
+      what your right-click lands on, and what a screen reader reads. The
+      canvas only paints. The list is kept in <code>localStorage</code>.
+    </p>
+
+    <p class="note">
+      <label>
+        <canvas-checkbox id="show-native"></canvas-checkbox>
+        Show the native controls under the paint
+      </label>
+    </p>
+
+    <form id="add" class="add" autocomplete="off">
+      <label for="new-todo" class="visually-hidden">New todo</label>
+      <canvas-input id="new-todo" name="text" placeholder="What needs doing?" required></canvas-input>
+      <canvas-button type="submit">Add</canvas-button>
+    </form>
+
+    <p id="empty">Nothing to do yet.</p>
+    <ul id="list" aria-label="Todos"></ul>
+    <p id="status" aria-live="polite"></p>
+
+    <template id="item">
+      <li>
+        <canvas-checkbox></canvas-checkbox>
+        <canvas-paragraph></canvas-paragraph>
+        <canvas-button type="button" class="delete">Delete</canvas-button>
+      </li>
+    </template>
+
+    <section id="honest">
+      <h2>Can you build a usable form in canvas?</h2>
+      <p>
+        Yes, on one condition: the canvas only paints. Nothing here handles a
+        keystroke, a caret, a tab stop or a click. A real
+        <code>&lt;input&gt;</code>, <code>&lt;button&gt;</code> and
+        <code>&lt;input type="checkbox"&gt;</code> do, because they are the
+        elements that actually have focus. The custom elements around them are
+        form-associated, so the <code>&lt;form&gt;</code> above sees them as
+        controls of its own. Add a <code>debug</code> attribute to any control
+        to see the native layer under the painted one.
+      </p>
+      <p><strong>What holds, by construction:</strong></p>
+      <ul>
+        <li>Tab order, Enter to submit, Space to toggle, Escape and arrow keys: all native.</li>
+        <li>IME composition, paste, autofill, mobile keyboards: they target the real control.</li>
+        <li>Screen readers read the real control, named by the label or <code>aria-label</code>.</li>
+        <li><code>new FormData(form)</code> carries the values; <code>required</code> blocks submission with the browser's own bubble; <code>form.reset()</code> restores defaults; a disabled <code>&lt;fieldset&gt;</code> disables them.</li>
+        <li>The box is exactly the size the browser gives the real control in the page's font. Nothing is measured by hand.</li>
+      </ul>
+      <p><strong>What canvas cannot do, honestly:</strong></p>
+      <ul>
+        <li>The native caret and selection are invisible, so the painted ones track them from <code>selectionStart</code> and <code>selectionEnd</code> and can be one event behind.</li>
+        <li>The caret's x position is <code>measureText</code> of the text before it. Exact for left-to-right text, an approximation for bidirectional and complex scripts.</li>
+        <li>Spellcheck squiggles, autofill tint and the platform's own caret shape are not painted.</li>
+        <li>Text that overflows scrolls by the engine's <code>scrollLeft</code>, with a fallback for engines that do not report it.</li>
+        <li>Find in page never matches painted text, and painted text cannot be selected across controls.</li>
+        <li>Password, number and date inputs, <code>&lt;select&gt;</code> and <code>&lt;textarea&gt;</code> are not built here.</li>
+        <li>A browser without <code>ElementInternals</code> gets a working but unpainted control.</li>
+      </ul>
+    </section>
+
+    <script type="module">
+      import { STORAGE_KEY, add, load, remove, save, toggle } from './js/todo-store.js';
+
+      await Promise.all(
+        ['canvas-input', 'canvas-button', 'canvas-checkbox', 'canvas-paragraph']
+          .map(name => customElements.whenDefined(name)),
+      );
+
+      const form = document.querySelector('#add');
+      const input = document.querySelector('#new-todo');
+      const list = document.querySelector('#list');
+      const empty = document.querySelector('#empty');
+      const status = document.querySelector('#status');
+      const template = document.querySelector('#item');
+      const showNative = document.querySelector('#show-native');
+
+      // The `debug` attribute lifts every real control to half opacity, so
+      // the claim above can be checked by eye: the native text sits exactly
+      // under the painted text, and the native caret under the painted one.
+      const applyNative = () => {
+        for (const el of document.querySelectorAll('canvas-input, canvas-button, canvas-checkbox')) {
+          el.toggleAttribute('debug', showNative.checked);
+        }
+      };
+      showNative.addEventListener('change', applyNative);
+
+      let todos = load(localStorage);
+
+      const commit = (next, message) => {
+        if (next === todos) return;
+        todos = next;
+        const saved = save(localStorage, todos);
+        render();
+        status.textContent = saved ? message : `${message} (not saved: storage refused)`;
+      };
+
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        // The proof that a canvas-input is a form control: the form itself
+        // hands over the value, this script never reads input.value.
+        const text = new FormData(form).get('text');
+        const next = add(todos, text);
+        if (next === todos) return;
+        commit(next, `Added "${next.at(-1).text}"`);
+        form.reset();
+        input.focus();
+      });
+
+      list.addEventListener('change', event => {
+        const li = event.target.closest('li[data-id]');
+        if (!li || event.target.localName !== 'canvas-checkbox') return;
+        const todo = todos.find(item => item.id === li.dataset.id);
+        commit(toggle(todos, li.dataset.id), `${todo.done ? 'Reopened' : 'Done'}: "${todo.text}"`);
+      });
+
+      list.addEventListener('click', event => {
+        const button = event.target.closest('canvas-button.delete');
+        const li = button?.closest('li[data-id]');
+        if (!li) return;
+        const todo = todos.find(item => item.id === li.dataset.id);
+        commit(remove(todos, li.dataset.id), `Deleted "${todo.text}"`);
+      });
+
+      /** Reconcile the list by id, so a just-toggled checkbox keeps focus. */
+      function render() {
+        const seen = new Set();
+        let cursor = list.firstElementChild;
+        for (const todo of todos) {
+          seen.add(todo.id);
+          let li = list.querySelector(`li[data-id="${CSS.escape(todo.id)}"]`);
+          if (!li) {
+            li = template.content.firstElementChild.cloneNode(true);
+            li.dataset.id = todo.id;
+          }
+          if (li !== cursor) list.insertBefore(li, cursor);
+          cursor = li.nextElementSibling;
+          update(li, todo);
+        }
+        for (const li of [...list.children]) {
+          if (!seen.has(li.dataset.id)) li.remove();
+        }
+        empty.hidden = todos.length > 0;
+        applyNative();
+      }
+
+      function update(li, todo) {
+        const checkbox = li.querySelector('canvas-checkbox');
+        const paragraph = li.querySelector('canvas-paragraph');
+        const del = li.querySelector('canvas-button.delete');
+
+        if (checkbox.checked !== todo.done) checkbox.checked = todo.done;
+        checkbox.setAttribute('aria-label', `Mark "${todo.text}" ${todo.done ? 'not done' : 'done'}`);
+        del.setAttribute('aria-label', `Delete "${todo.text}"`);
+        li.classList.toggle('done', todo.done);
+
+        // A done item wraps its text in <s>. The strike-through is drawn by
+        // canvas-paragraph's own decoration code seeing text-decoration-line
+        // on the slotted run: no new paint code for this at all.
+        const current = paragraph.firstElementChild?.localName === 's'
+          ? { text: paragraph.textContent, done: true }
+          : { text: paragraph.textContent, done: false };
+        if (current.text !== todo.text || current.done !== todo.done) {
+          if (todo.done) {
+            const s = document.createElement('s');
+            s.textContent = todo.text;
+            paragraph.replaceChildren(s);
+          } else {
+            paragraph.replaceChildren(todo.text);
+          }
+        }
+      }
+
+      render();
+      status.textContent = todos.length
+        ? `${todos.length} loaded from localStorage["${STORAGE_KEY}"]`
+        : '';
+    </script>
+  </body>
+</html>

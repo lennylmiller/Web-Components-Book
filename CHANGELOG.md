@@ -2,6 +2,31 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+The canvas learns to take input. The rule does not change: the browser owns
+the semantics, the canvas only paints.
+
+### Added
+
+- **Form controls.** `<canvas-input>`, `<canvas-button>` and
+  `<canvas-checkbox>`, all on a new `CanvasControl` base
+  (`js/canvas-control.js`). A real control sits in the shadow root at opacity
+  zero and keeps focus, keyboard, IME, paste, autofill and the accessibility
+  tree; the canvas on top paints value, placeholder, selection, caret, tick,
+  hover and focus. The hosts are form-associated via `ElementInternals`, so a
+  plain `<form>` gets their values in `FormData`, honours `required`, and
+  resets them. A `debug` attribute shows the native layer under the painted one.
+- **`todo.html`** — a todo list made only of painted controls, persisted in
+  localStorage. A done item is a `<canvas-paragraph>` with its text in `<s>`,
+  so the strike is drawn by the decoration code that already existed. The page
+  ends with a plain account of what canvas can and cannot do for a form.
+- **`js/todo-store.js`** — the list as pure data with the storage injected, and
+  18 `node --test` cases over it.
+- **`documents.html`** — UML views of `index.html` and the modules it loads,
+  rendered with Mermaid from a CDN. The only page that fetches anything from
+  outside the repo; the diagram sources stay readable as text without it.
+
 ## [0.1.0.0] - 2026-08-24
 
 First versioned release. The canvas blocks stop being the only thing that can

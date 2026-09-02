@@ -82,6 +82,23 @@ static effect frame: `stop()` paints with `null` and erases the overlay.
 an unchanging picture. Needs a `paintOnce()` entry point, or a flag letting a
 time-independent effect run from a static paint.
 
+## Form controls
+
+### `CanvasBlock` and `CanvasControl` carry the same fifty lines twice
+**Priority:** P3
+DPR watching, `schedule()` with the hidden-tab backstop, bitmap sizing and the
+font shorthand builder are duplicated between `js/canvas-block.js` and
+`js/canvas-control.js`. Deliberate for now: the block's private fields cannot
+be shared with a subclass, and two copies are cheaper than a helper module with
+one consumer each. Extract a `canvas-surface.js` when a third consumer appears.
+
+### Only the controls the todo list needed exist
+**Priority:** P3
+No password, number or date input, no `<select>`, no `<textarea>`, no
+`indeterminate` checkbox, no RTL caret placement, no painted autofill tint or
+selected-text colour, and no `xray` overlay for controls. Each is a known
+shape; none is started.
+
 ## Tooling
 
 ### The trace-drift CI check does not exist
