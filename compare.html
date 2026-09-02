@@ -3,60 +3,160 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>canvas-heading vs h2</title>
+    <title>canvas blocks vs real tags</title>
     <script src="js/canvas-heading.js" type="module"></script>
+    <script src="js/canvas-paragraph.js" type="module"></script>
     <style>
       .stack { outline: 1px solid #d00; width: 480px; }
       .stack + .stack { margin-top: 40px; }
-      /* Stack the canvas heading directly over a red real heading. Any drift in
-         position or advance width shows up as red fringes around the glyphs. */
-      .overlay { position: relative; margin-top: 40px; width: 480px; height: 40px; isolation: isolate; }
+      /* Stack a canvas block directly over a red real one. Any drift in
+         position, wrapping or advance width shows up as red fringes. */
+      .overlay { position: relative; margin-top: 40px; width: 480px; height: 140px; isolation: isolate; }
       .overlay > * { position: absolute; top: 0; left: 0; width: 100%; margin: 0; }
-      .overlay h2 { margin: 0; }
       .overlay .real { color: #f00; }
+      .narrow { width: 260px; }
     </style>
   </head>
   <body>
-    <div class="stack" id="real"><h1>Heading 1</h1><h2>Heading 2</h2></div>
-    <div class="stack" id="fake"><h1>Heading 1</h1><canvas-heading level="2">Heading 2</canvas-heading></div>
+    <div class="stack" id="real">
+      <h1>Heading 1</h1>
+      <h2>Heading 2</h2>
+      <p id="prose">Rendering a paragraph into a canvas is <em>only honest</em> if the box comes out the same size, which means the <strong>lines have to break</strong> in the same places, and <a href="#x">every inline run</a> has to keep its own <code>style</code>.</p>
+    </div>
+
+    <div class="stack" id="fake">
+      <h1>Heading 1</h1>
+      <canvas-heading level="2" effect="none">Heading 2</canvas-heading>
+      <canvas-paragraph effect="none">Rendering a paragraph into a canvas is <em>only honest</em> if the box comes out the same size, which means the <strong>lines have to break</strong> in the same places, and <a href="#x">every inline run</a> has to keep its own <code>style</code>.</canvas-paragraph>
+    </div>
+
+    <!-- Same content again, but painted from a serialized trace rather than from
+         a live probe. If the trace round trip is lossless these pixels are
+         identical to the stack above, and the verdict below says so. -->
+    <div class="stack" id="traced">
+      <h1>Heading 1</h1>
+      <canvas-heading level="2" effect="none">Heading 2</canvas-heading>
+      <canvas-paragraph effect="none">Rendering a paragraph into a canvas is <em>only honest</em> if the box comes out the same size, which means the <strong>lines have to break</strong> in the same places, and <a href="#x">every inline run</a> has to keep its own <code>style</code>.</canvas-paragraph>
+    </div>
 
     <div class="overlay">
-      <div class="real"><h2>Heading 2</h2></div>
-      <canvas-heading class="fake" level="2">Heading 2</canvas-heading>
+      <div class="real"><p>Rendering a paragraph into a canvas is <em>only honest</em> if the box comes out the same size, which means the <strong>lines have to break</strong> in the same places, and <a href="#x">every inline run</a> has to keep its own <code>style</code>.</p></div>
+      <canvas-paragraph effect="none">Rendering a paragraph into a canvas is <em>only honest</em> if the box comes out the same size, which means the <strong>lines have to break</strong> in the same places, and <a href="#x">every inline run</a> has to keep its own <code>style</code>.</canvas-paragraph>
     </div>
+
+    <!-- Default FAIL. If the module below throws, no verdict is written and
+         this is what remains on the page -- an aborted run must not look like
+         a clean one to someone skimming. -->
+    <p id="verdict" style="font: 700 1rem/1.4 system-ui; padding: 0.5em 0.8em; background: #b3306b; color: #fff;">
+      FAIL — the check did not finish
+    </p>
 
     <script type="module">
       const round = n => Math.round(n * 100) / 100;
+      const verdict = pass => {
+        const el = document.getElementById('verdict');
+        el.textContent = pass ? 'PASS — boxes match and the trace round trip is lossless'
+                              : 'FAIL — see the console';
+        el.style.background = pass ? '#1a7f4b' : '#b3306b';
+      };
       const boxOf = el => {
         const r = el.getBoundingClientRect();
         const cs = getComputedStyle(el);
-        return {
-          x: round(r.x), y: round(r.y), w: round(r.width), h: round(r.height),
-          mt: cs.marginTop, mb: cs.marginBottom,
-        };
+        return { w: round(r.width), h: round(r.height), mt: cs.marginTop, mb: cs.marginBottom };
       };
 
-      await customElements.whenDefined('canvas-heading');
+      await Promise.all([
+        customElements.whenDefined('canvas-heading'),
+        customElements.whenDefined('canvas-paragraph'),
+      ]);
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
-      const real = boxOf(document.querySelector('#real h2'));
-      const fake = boxOf(document.querySelector('#fake canvas-heading'));
-      const stacks = {
-        real: round(document.querySelector('#real').getBoundingClientRect().height),
-        fake: round(document.querySelector('#fake').getBoundingClientRect().height),
+      const pairs = [
+        ['h2', document.querySelector('#real h2'), document.querySelector('#fake canvas-heading')],
+        ['p', document.querySelector('#real p'), document.querySelector('#fake canvas-paragraph')],
+      ];
+      for (const [name, real, fake] of pairs) {
+        console.log(`[compare] ${name} real  `, JSON.stringify(boxOf(real)));
+        console.log(`[compare] ${name} canvas`, JSON.stringify(boxOf(fake)));
+      }
+      const stacks = ['real', 'fake'].map(id => round(document.querySelector(`#${id}`).getBoundingClientRect().height));
+      console.log('[compare] stack heights (margin collapsing)', JSON.stringify(stacks));
+      const exact = pairs.every(([, real, fake]) =>
+        JSON.stringify(boxOf(real)) === JSON.stringify(boxOf(fake))) && stacks[0] === stacks[1];
+      console.log('[compare] VERDICT', exact ? 'EXACT MATCH' : 'DRIFT');
+
+      // ---- trace round trip -------------------------------------------------
+      // Serialize each probed block, feed it back to a twin, and diff the two
+      // canvases pixel for pixel. A per-word coordinate check would only ever
+      // catch serialization precision, because the twin's coordinates ARE the
+      // trace. Pixels also catch a style field that failed to survive the round
+      // trip -- a dropped letterSpacing or decorationColor moves glyphs and
+      // rules without moving a single number the trace carries.
+      const pixelDiff = (a, b) => {
+        if (a.width !== b.width || a.height !== b.height) return Infinity;
+        const data = c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        const [x, y] = [data(a), data(b)];
+        let differing = 0;
+        for (let i = 0; i < x.length; i += 4) {
+          if (x[i] !== y[i] || x[i + 1] !== y[i + 1] || x[i + 2] !== y[i + 2] || x[i + 3] !== y[i + 3]) differing++;
+        }
+        return differing;
       };
 
-      const diff = Object.fromEntries(
-        Object.keys(real).map(k => [k, typeof real[k] === 'number' ? round(fake[k] - real[k]) : `${real[k]} / ${fake[k]}`])
-      );
+      const traced = [
+        ['h2', document.querySelector('#fake canvas-heading'), document.querySelector('#traced canvas-heading')],
+        ['p', document.querySelector('#fake canvas-paragraph'), document.querySelector('#traced canvas-paragraph')],
+      ];
 
-      console.log('[compare] real h2 ', JSON.stringify(real));
-      console.log('[compare] canvas   ', JSON.stringify(fake));
-      console.log('[compare] delta    ', JSON.stringify(diff));
-      console.log('[compare] stack heights (margin collapsing)', JSON.stringify(stacks));
-      const exact = fake.w === real.w && fake.h === real.h && fake.x === real.x
-        && stacks.real === stacks.fake && real.mt === fake.mt && real.mb === fake.mb;
-      console.log(`[compare] VERDICT ${exact ? 'EXACT MATCH' : 'MISMATCH'}`);
-    </script>
+      // The prose is copy-pasted across the stacks, and the pixel diff below is
+      // only meaningful if the copies are byte-identical: a one-character typo
+      // in one of them would fail as TRACE DRIFT and point at the trace code
+      // rather than at the typo. Cheaper to say so than to debug it later.
+      const prose = new Set(
+        [...document.querySelectorAll('#real p, #fake canvas-paragraph, #traced canvas-paragraph')]
+          .map(el => el.textContent.replace(/\s+/g, ' ').trim()));
+      if (prose.size !== 1) {
+        console.log('[trace] VERDICT SETUP ERROR — the paragraph copies differ;',
+          prose.size, 'distinct texts. Fix the markup before trusting the diff.');
+      }
+
+      const results = [];
+      for (const [name, source, twin] of traced) {
+        const trace = source.exportTrace();
+        // Strip the twin's light DOM before arming it. With its content still
+        // in place the twin can PROBE its way to a pixel-identical canvas, so
+        // a zero diff would prove nothing about the trace path -- the harness
+        // would pass even if setLayout did nothing at all. Empty, the only way
+        // it can paint these words is from the trace.
+        twin.replaceChildren();
+        const armed = twin.setLayout(trace);
+        results.push({ name, trace, twin, source, armed });
+      }
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+      let clean = true;
+      for (const { name, trace, twin, source, armed } of results) {
+        if (twin.childNodes.length !== 0) {
+          clean = false;
+          console.log(`[trace] ${name} SETUP ERROR — twin still has light DOM, the diff proves nothing`);
+        }
+        const pixels = pixelDiff(source.canvas, twin.canvas);
+        // Secondary signal: not a real check, but it localises a failure to a
+        // word once the pixel diff has already gone red.
+        const words = a => a.lines.flatMap(l => l.words);
+        const [from, to] = [words(source.layout), words(twin.layout)];
+        const drift = from.length !== to.length ? Infinity : from.reduce((worst, word, i) =>
+          Math.max(worst, Math.abs(word.x - to[i].x), Math.abs(word.baseline - to[i].baseline)), 0);
+        const ok = armed && twin.traceState === 'active' && pixels === 0 && drift === 0;
+        clean &&= ok;
+        console.log(`[trace] ${name}`, JSON.stringify({
+          state: twin.traceState, bytes: JSON.stringify(trace).length,
+          lightDomNodes: twin.childNodes.length,
+          words: to.length, differingPixels: pixels, maxWordDrift: drift,
+        }));
+      }
+      console.log('[trace] VERDICT', clean ? 'LOSSLESS ROUND TRIP' : 'TRACE DRIFT');
+      verdict(exact && clean);
+</script>
   </body>
 </html>

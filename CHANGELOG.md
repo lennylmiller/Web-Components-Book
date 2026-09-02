@@ -1,0 +1,80 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+## [Unreleased]
+
+The canvas learns to take input. The rule does not change: the browser owns
+the semantics, the canvas only paints.
+
+### Added
+
+- **Form controls.** `<canvas-input>`, `<canvas-button>` and
+  `<canvas-checkbox>`, all on a new `CanvasControl` base
+  (`js/canvas-control.js`). A real control sits in the shadow root at opacity
+  zero and keeps focus, keyboard, IME, paste, autofill and the accessibility
+  tree; the canvas on top paints value, placeholder, selection, caret, tick,
+  hover and focus. The hosts are form-associated via `ElementInternals`, so a
+  plain `<form>` gets their values in `FormData`, honours `required`, and
+  resets them. A `debug` attribute shows the native layer under the painted one.
+- **`todo.html`** — a todo list made only of painted controls, persisted in
+  localStorage. A done item is a `<canvas-paragraph>` with its text in `<s>`,
+  so the strike is drawn by the decoration code that already existed. The page
+  ends with a plain account of what canvas can and cannot do for a form.
+- **`js/todo-store.js`** — the list as pure data with the storage injected, and
+  18 `node --test` cases over it.
+- **`documents.html`** — UML views of `index.html` and the modules it loads,
+  rendered with Mermaid from a CDN. The only page that fetches anything from
+  outside the repo; the diagram sources stay readable as text without it.
+
+## [0.1.0.0] - 2026-08-24
+
+First versioned release. The canvas blocks stop being the only thing that can
+describe a layout.
+
+### Added
+
+- **Layout traces.** A canvas block can now hand you its entire layout as JSON
+  and paint from one it is given. `exportTrace()` serializes every word position,
+  line break, baseline and inline style; `setLayout(trace)` paints from that data
+  instead of measuring. The point is that the layout no longer has to be computed
+  by the browser that draws it: any engine, in any language, can produce a trace
+  and the same canvas code will render it.
+- **`xray.html`** — a paragraph with no light DOM at all, painting three lines and
+  39 words read entirely from `traces/paragraph-prose-480.trace.json`. There is
+  nothing inside the element to measure, which is the demonstration.
+- **`js/effects/xray.js`** — an effect that draws the layout rather than hiding it:
+  line-box bands, per-word bounds, baselines, and the block box.
+- **`hello-element.html`** — the `my-element` demo that previously lived at
+  `index.html`, kept as its own page so both chapters have somewhere to live. Two
+  fixes came with the move: a stray `<Footer:w>` is gone, and `header`/`footer`
+  now sit inside `body`.
+- **Tests.** 38 of them over the trace schema, using Node's built-in runner. No
+  dependencies and no config: `node --test 'js/**/*.test.js'`.
+- **A trace round-trip check in `compare.html`.** It diffs the canvas pixel by
+  pixel against a probe-measured twin, so a schema regression fails loudly instead
+  of quietly painting nothing.
+
+### Changed
+
+- A block that is handed a trace keeps it through a width change. Narrow the
+  window and it paints from the probe; widen it back and the trace returns. Only
+  a real content change throws a trace away.
+- `pacman` takes its cap height from the trace when there is one, instead of
+  measuring whichever font the reader happened to get.
+- `index.html` stays the canvas demo.
+
+### Fixed
+
+- The `MutationObserver` in `CanvasBlock` watched attributes on the element
+  itself, so a heading rewriting its own `aria-level` woke it up. It now ignores
+  record batches that are only the host's own attributes, while still watching
+  the light DOM, where attribute changes really do change layout.
+
+### Infrastructure
+
+- `.gitignore` — tool scratch directories (`.sinew/`, `.playwright-mcp/`,
+  `.serena/cache/`, `.serena/memories/`) are no longer untracked clutter.
+- `CLAUDE.md` — skill routing rules, and how to run the tests, including the
+  footgun that `node --test js/` without the glob tries to execute
+  `canvas-block.js` as a test.

@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>a paragraph nobody measured</title>
+    <link href="css/style.css" rel="stylesheet">
+    <!-- The overlay must register before the elements upgrade: an unknown effect
+         name falls through to plain text at canvas-block.js #paint without an error,
+         so a late import shows a page with no overlay and a clean console. -->
+    <script src="js/effects/xray.js" type="module"></script>
+    <script src="js/canvas-paragraph.js" type="module"></script>
+    <style>
+      /* The trace was baked at 480px. A block at any other width falls back to
+         probing, so figures are pinned and the page scrolls instead of relaying
+         out underneath them.
+
+         Do NOT add max-width: 100% here. It looks like responsible responsive
+         CSS and it blanks this demo on a phone: the figure shrinks below 480px,
+         #layoutFor falls back to the probe, and this element has no light DOM
+         for the probe to measure. The .scroll wrapper is what handles small
+         screens -- it scrolls the figure rather than re-laying it out. */
+      .figure { width: 480px; }   /* NOT max-width: 100% -- see note above */
+      .scroll { overflow-x: auto; }
+      .note { color: #555; font-size: 0.9rem; max-width: 480px; }
+      #state { font-family: monospace; }
+    </style>
+  </head>
+  <body>
+    <h1>A paragraph nobody measured</h1>
+
+    <p class="note">
+      The element below has <strong>no light DOM at all</strong>. There is no text
+      inside it for the browser to lay out, no probe to read back, nothing to
+      measure. Every word position, line break and baseline on it was read from
+      <code>traces/paragraph-prose-480.trace.json</code>, a file on disk.
+    </p>
+
+    <div class="scroll">
+      <div class="figure" id="mount"></div>
+    </div>
+
+    <p class="note">
+      Trace state: <span id="state">loading…</span>
+    </p>
+
+    <script type="module">
+      import { CanvasBlock } from './js/canvas-block.js';
+
+      const trace = await fetch('traces/paragraph-prose-480.trace.json').then(r => r.json());
+
+      // Armed before it is connected, so the very first paint comes from the
+      // trace. #measure() is never reached: on connect, render() asks
+      // #layoutFor(), which sees a trace whose width matches and returns it.
+      const el = document.createElement('canvas-paragraph');
+      el.setAttribute('effect', 'xray');
+      el.setLayout(trace);
+      document.getElementById('mount').append(el);
+
+      // Effects only run while the loop is playing (canvas-block.js #paint), so a
+      // static overlay still needs start(). The xray effect ignores `time`.
+      el.start();
+
+      const state = document.getElementById('state');
+      const show = () => { state.textContent = `${el.traceState} — ${el.layout.lines.length} lines, ${el.layout.lines.flatMap(l => l.words).length} words, light DOM: ${el.childNodes.length} nodes`; };
+      el.addEventListener('trace-fallback', show);
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        show();
+        console.log('[xray]', JSON.stringify({
+          traceState: el.traceState,
+          lightDomNodes: el.childNodes.length,
+          lines: el.layout.lines.length,
+          words: el.layout.lines.flatMap(l => l.words).length,
+          height: el.getBoundingClientRect().height,
+        }));
+      }));
+    </script>
+  </body>
+</html>

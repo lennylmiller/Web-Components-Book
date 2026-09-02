@@ -1,0 +1,538 @@
+{
+ "version": 1,
+ "source": "chrome",
+ "containerWidth": 480,
+ "input": {
+  "html": "Rendering a paragraph into a canvas is <em>only honest</em> if the box comes out the same size, which means the <strong>lines have to break</strong> in the same places, and <a href=\"#x\">every inline run</a> has to keep its own <code>style</code>.",
+  "css": null
+ },
+ "fonts": [
+  {
+   "family": "Times",
+   "weight": "400",
+   "style": "normal",
+   "src": null,
+   "sizesPx": [
+    16
+   ],
+   "registered": false
+  },
+  {
+   "family": "Times",
+   "weight": "400",
+   "style": "italic",
+   "src": null,
+   "sizesPx": [
+    16
+   ],
+   "registered": false
+  },
+  {
+   "family": "Times",
+   "weight": "700",
+   "style": "normal",
+   "src": null,
+   "sizesPx": [
+    16
+   ],
+   "registered": false
+  },
+  {
+   "family": "monospace",
+   "weight": "400",
+   "style": "normal",
+   "src": null,
+   "sizesPx": [
+    13
+   ],
+   "registered": false
+  }
+ ],
+ "styles": {
+  "s0": {
+   "font": "normal 400 16px Times",
+   "color": "rgb(0, 0, 0)",
+   "letterSpacing": "normal",
+   "wordSpacing": "0px",
+   "fontSize": 16,
+   "underline": false,
+   "lineThrough": false,
+   "overline": false,
+   "decorationColor": "rgb(0, 0, 0)",
+   "thickness": null,
+   "underlineOffset": null
+  },
+  "s1": {
+   "font": "italic 400 16px Times",
+   "color": "rgb(0, 0, 0)",
+   "letterSpacing": "normal",
+   "wordSpacing": "0px",
+   "fontSize": 16,
+   "underline": false,
+   "lineThrough": false,
+   "overline": false,
+   "decorationColor": "rgb(0, 0, 0)",
+   "thickness": null,
+   "underlineOffset": null
+  },
+  "s2": {
+   "font": "normal 700 16px Times",
+   "color": "rgb(0, 0, 0)",
+   "letterSpacing": "normal",
+   "wordSpacing": "0px",
+   "fontSize": 16,
+   "underline": false,
+   "lineThrough": false,
+   "overline": false,
+   "decorationColor": "rgb(0, 0, 0)",
+   "thickness": null,
+   "underlineOffset": null
+  },
+  "s3": {
+   "font": "normal 400 16px Times",
+   "color": "rgb(0, 0, 238)",
+   "letterSpacing": "normal",
+   "wordSpacing": "0px",
+   "fontSize": 16,
+   "underline": true,
+   "lineThrough": false,
+   "overline": false,
+   "decorationColor": "rgb(0, 0, 238)",
+   "thickness": null,
+   "underlineOffset": null
+  },
+  "s4": {
+   "font": "normal 400 13px monospace",
+   "color": "rgb(0, 0, 0)",
+   "letterSpacing": "normal",
+   "wordSpacing": "0px",
+   "fontSize": 13,
+   "underline": false,
+   "lineThrough": false,
+   "overline": false,
+   "decorationColor": "rgb(0, 0, 0)",
+   "thickness": null,
+   "underlineOffset": null
+  }
+ },
+ "runs": {
+  "r0": {
+   "tag": "#slot",
+   "styleId": "s0"
+  },
+  "r1": {
+   "tag": "em",
+   "styleId": "s1"
+  },
+  "r2": {
+   "tag": "strong",
+   "styleId": "s2"
+  },
+  "r3": {
+   "tag": "a",
+   "styleId": "s3"
+  },
+  "r4": {
+   "tag": "code",
+   "styleId": "s4"
+  }
+ },
+ "renderStep": "final",
+ "steps": [
+  {
+   "id": "final",
+   "label": "final layout",
+   "box": {
+    "height": 54,
+    "margin": "16px 0px 16px 0px",
+    "font": "normal 400 16px Times",
+    "color": "rgb(0, 0, 0)",
+    "direction": "ltr",
+    "capHeight": 10.5859375
+   },
+   "lines": [
+    {
+     "top": 0,
+     "left": 0,
+     "width": 459.875,
+     "height": 18,
+     "baseline": 14,
+     "text": "Rendering a paragraph into a canvas is only honest if the box comes out",
+     "words": [
+      {
+       "text": "Rendering",
+       "x": 0,
+       "top": 0,
+       "width": 66.65625,
+       "height": 18,
+       "baseline": 14,
+       "runId": "r0"
+      },
+      {
+       "text": "a",
+       "x": 70.640625,
+       "top": 0,
+       "width": 7.109375,
+       "height": 18,
+       "baseline": 14,
+       "runId": "r0"
+      },
+      {
+       "text": "paragraph",
+       "x": 81.75,
+       "top": 0,
+       "width": 63.96875,
+       "height": 18,
+       "baseline": 14,
+       "runId": "r0"
+      },
+      {
+       "text": "into",
+       "x": 149.703125,
+       "top": 0,
+       "width": 24.90625,
+       "height": 18,
+       "baseline": 14,
+       "runId": "r0"
+      },
+      {
+       "text": "a",
+       "x": 178.59375,
+       "top": 0,
+       "width": 7.109375,
+       "height": 18,
+       "baseline": 14,
+       "runId": "r0"
+      },
+      {
+       "text": "canvas",
+       "x": 189.703125,
+       "top": 0,
+       "width": 43.53125,
+       "height": 18,
+       "baseline": 14,
+       "runId": "r0"
+      },
+      {
+       "text": "is",
+       "x": 237.234375,
+       "top": 0,
+       "width": 10.671875,
+       "height": 18,
+       "baseline": 14,
+       "runId": "r0"
+      },
+      {
+       "text": "only",
+       "x": 251.90625,
+       "top": 0,
+       "width": 27.546875,
+       "height": 18,
+       "baseline": 14,
+       "runId": "r1"
+      },
+      {
+       "text": "honest",
+       "x": 283.453125,
+       "top": 0,
+       "width": 41.78125,
+       "height": 18,
+       "baseline": 14,
+       "runId": "r1"
+      },
+      {
+       "text": "if",
+       "x": 329.234375,
+       "top": 0,
+       "width": 9.78125,
+       "height": 18,
+       "baseline": 14,
+       "runId": "r0"
+      },
+      {
+       "text": "the",
+       "x": 343,
+       "top": 0,
+       "width": 19.5625,
+       "height": 18,
+       "baseline": 14,
+       "runId": "r0"
+      },
+      {
+       "text": "box",
+       "x": 366.546875,
+       "top": 0,
+       "width": 24.015625,
+       "height": 18,
+       "baseline": 14,
+       "runId": "r0"
+      },
+      {
+       "text": "comes",
+       "x": 394.546875,
+       "top": 0,
+       "width": 40.890625,
+       "height": 18,
+       "baseline": 14,
+       "runId": "r0"
+      },
+      {
+       "text": "out",
+       "x": 439.421875,
+       "top": 0,
+       "width": 20.453125,
+       "height": 18,
+       "baseline": 14,
+       "runId": "r0"
+      }
+     ]
+    },
+    {
+     "top": 18,
+     "left": 0,
+     "width": 457.84375,
+     "height": 18,
+     "baseline": 32,
+     "text": "the same size, which means the lines have to break in the same places,",
+     "words": [
+      {
+       "text": "the",
+       "x": 0,
+       "top": 18,
+       "width": 19.546875,
+       "height": 18,
+       "baseline": 32,
+       "runId": "r0"
+      },
+      {
+       "text": "same",
+       "x": 23.546875,
+       "top": 18,
+       "width": 32.875,
+       "height": 18,
+       "baseline": 32,
+       "runId": "r0"
+      },
+      {
+       "text": "size,",
+       "x": 60.421875,
+       "top": 18,
+       "width": 28.875,
+       "height": 18,
+       "baseline": 32,
+       "runId": "r0"
+      },
+      {
+       "text": "which",
+       "x": 93.296875,
+       "top": 18,
+       "width": 39.109375,
+       "height": 18,
+       "baseline": 32,
+       "runId": "r0"
+      },
+      {
+       "text": "means",
+       "x": 136.390625,
+       "top": 18,
+       "width": 40.890625,
+       "height": 18,
+       "baseline": 32,
+       "runId": "r0"
+      },
+      {
+       "text": "the",
+       "x": 181.265625,
+       "top": 18,
+       "width": 19.5625,
+       "height": 18,
+       "baseline": 32,
+       "runId": "r0"
+      },
+      {
+       "text": "lines",
+       "x": 204.828125,
+       "top": 18,
+       "width": 31.125,
+       "height": 18,
+       "baseline": 32,
+       "runId": "r2"
+      },
+      {
+       "text": "have",
+       "x": 239.9375,
+       "top": 18,
+       "width": 32.015625,
+       "height": 18,
+       "baseline": 32,
+       "runId": "r2"
+      },
+      {
+       "text": "to",
+       "x": 275.9375,
+       "top": 18,
+       "width": 13.34375,
+       "height": 18,
+       "baseline": 32,
+       "runId": "r2"
+      },
+      {
+       "text": "break",
+       "x": 293.265625,
+       "top": 18,
+       "width": 39.734375,
+       "height": 18,
+       "baseline": 32,
+       "runId": "r2"
+      },
+      {
+       "text": "in",
+       "x": 337,
+       "top": 18,
+       "width": 12.453125,
+       "height": 18,
+       "baseline": 32,
+       "runId": "r0"
+      },
+      {
+       "text": "the",
+       "x": 353.4375,
+       "top": 18,
+       "width": 19.5625,
+       "height": 18,
+       "baseline": 32,
+       "runId": "r0"
+      },
+      {
+       "text": "same",
+       "x": 376.984375,
+       "top": 18,
+       "width": 32.890625,
+       "height": 18,
+       "baseline": 32,
+       "runId": "r0"
+      },
+      {
+       "text": "places,",
+       "x": 413.859375,
+       "top": 18,
+       "width": 43.984375,
+       "height": 18,
+       "baseline": 32,
+       "runId": "r0"
+      }
+     ]
+    },
+    {
+     "top": 36,
+     "left": 0,
+     "width": 302.078125,
+     "height": 18,
+     "baseline": 50,
+     "text": "and every inline run has to keep its own style .",
+     "words": [
+      {
+       "text": "and",
+       "x": 0,
+       "top": 36,
+       "width": 23.109375,
+       "height": 18,
+       "baseline": 50,
+       "runId": "r0"
+      },
+      {
+       "text": "every",
+       "x": 27.109375,
+       "top": 36,
+       "width": 35.53125,
+       "height": 18,
+       "baseline": 50,
+       "runId": "r3"
+      },
+      {
+       "text": "inline",
+       "x": 66.640625,
+       "top": 36,
+       "width": 36.4375,
+       "height": 18,
+       "baseline": 50,
+       "runId": "r3"
+      },
+      {
+       "text": "run",
+       "x": 107.078125,
+       "top": 36,
+       "width": 21.328125,
+       "height": 18,
+       "baseline": 50,
+       "runId": "r3"
+      },
+      {
+       "text": "has",
+       "x": 132.40625,
+       "top": 36,
+       "width": 21.328125,
+       "height": 18,
+       "baseline": 50,
+       "runId": "r0"
+      },
+      {
+       "text": "to",
+       "x": 157.734375,
+       "top": 36,
+       "width": 12.453125,
+       "height": 18,
+       "baseline": 50,
+       "runId": "r0"
+      },
+      {
+       "text": "keep",
+       "x": 174.171875,
+       "top": 36,
+       "width": 30.21875,
+       "height": 18,
+       "baseline": 50,
+       "runId": "r0"
+      },
+      {
+       "text": "its",
+       "x": 208.375,
+       "top": 36,
+       "width": 15.125,
+       "height": 18,
+       "baseline": 50,
+       "runId": "r0"
+      },
+      {
+       "text": "own",
+       "x": 227.5,
+       "top": 36,
+       "width": 27.5625,
+       "height": 18,
+       "baseline": 50,
+       "runId": "r0"
+      },
+      {
+       "text": "style",
+       "x": 259.0625,
+       "top": 38,
+       "width": 39.015625,
+       "height": 15,
+       "baseline": 50,
+       "runId": "r4"
+      },
+      {
+       "text": ".",
+       "x": 298.078125,
+       "top": 36,
+       "width": 4,
+       "height": 18,
+       "baseline": 50,
+       "runId": "r0"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

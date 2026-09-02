@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>How index.html works: static and dynamic views</title>
+    <link href="css/style.css" rel="stylesheet">
+    <style>
+      body { max-width: 62rem; }
+      h2 { margin-top: 2.5rem; }
+      .note { color: #555; font-size: 0.9rem; }
+      figure { margin: 1rem 0 2rem; overflow-x: auto; }
+      figcaption { color: #555; font-size: 0.9rem; margin-top: 0.5rem; }
+      /* The diagram source stays readable if the renderer never arrives. */
+      pre.mermaid { font: 0.8rem/1.4 monospace; overflow-x: auto; }
+      pre.mermaid[data-processed] { font: inherit; }
+      table { border-collapse: collapse; font-size: 0.9rem; }
+      th, td { border: 1px solid #ccc; padding: 0.3em 0.6em; text-align: left; vertical-align: top; }
+      th { background: #f4f4f4; }
+    </style>
+    <!-- Mermaid is the only thing in this book fetched from outside the repo.
+         It turns the <pre class="mermaid"> blocks below into SVG. Offline, the
+         blocks stay as text, which is still the diagram, just unrendered. -->
+    <script type="module">
+      import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs';
+      mermaid.initialize({
+        startOnLoad: true,
+        theme: 'neutral',
+        // Natural size, not shrunk to fit: the figures scroll sideways instead.
+        flowchart: { useMaxWidth: false },
+        class: { useMaxWidth: false },
+        sequence: { useMaxWidth: false },
+        state: { useMaxWidth: false },
+      });
+    </script>
+  </head>
+  <body>
+    <h1>How <code>index.html</code> works</h1>
+
+    <p class="note">
+      UML views of the demo page and every module it loads: the two element
+      modules, the base class they share, and the trace helpers the base class
+      imports. Static views first (what exists), then dynamic views (what
+      happens). <code>js/index.js</code> and <code>js/effects/xray.js</code> are
+      not on this page because <code>index.html</code> does not include them.
+    </p>
+
+    <h2>1. Static: modules and what includes what</h2>
+
+    <figure>
+      <pre class="mermaid">
+flowchart TB
+  html["index.html"]
+  css["css/style.css"]
+  heading["js/canvas-heading.js<br/>defines the canvas-heading element"]
+  paragraph["js/canvas-paragraph.js<br/>defines the canvas-paragraph element"]
+  block["js/canvas-block.js<br/>CanvasBlock base class<br/>effects: pacman, shimmer"]
+  trace["js/layout-trace.js<br/>pure data helpers"]
+  inline["inline module script<br/>Start / Stop controller"]
+
+  html -- "link rel=stylesheet" --> css
+  html -- "script type=module" --> heading
+  html -- "script type=module" --> paragraph
+  html -- "contains" --> inline
+  heading -- "import { CanvasBlock }" --> block
+  paragraph -- "import { CanvasBlock }" --> block
+  block -- "import { buildTrace, rehydrate, validateTrace }" --> trace
+  inline -. "customElements.whenDefined,<br/>start(), stop(), playing,<br/>play / pause events" .-> heading
+  inline -. same .-> paragraph
+      </pre>
+      <figcaption>
+        Dependency graph. Arrows point from the file that includes to the file
+        included. Dotted arrows are runtime calls, not imports.
+      </figcaption>
+    </figure>
+
+    <h2>2. Static: the classes</h2>
+
+    <figure>
+      <pre class="mermaid">
+classDiagram
+  direction TB
+
+  class HTMLElement {
+    &lt;&lt;browser&gt;&gt;
+  }
+
+  class CanvasBlock {
+    &lt;&lt;abstract&gt;&gt;
+    +static observedAttributes = ["effect"]
+    +static defaultEffect = "pacman"
+    +static WIDTH_TOLERANCE_PX = 0.5
+    +static effects : Map~name, EffectFn~
+    -probe : HTMLElement
+    -slot : HTMLSlotElement
+    -canvas : HTMLCanvasElement
+    -style : HTMLStyleElement
+    -ctx : CanvasRenderingContext2D
+    -observer : ResizeObserver
+    -mutations : MutationObserver
+    -dprQuery : MediaQueryList
+    -frame, timer, loop : number
+    -started : number
+    -playing : boolean
+    -width : number
+    -box : Box
+    -lines : Line[]
+    -trace : Trace
+    -traceState : string
+    +probeTag : string «get»
+    +playing : boolean «get»
+    +layout : Layout «get»
+    +canvas : HTMLCanvasElement «get»
+    +traceState : string «get»
+    +applySemantics()
+    +rebuildProbe()
+    +connectedCallback()
+    +disconnectedCallback()
+    +attributeChangedCallback(name, before, after)
+    +start()
+    +stop()
+    +schedule()
+    +render()
+    +setLayout(trace) boolean
+    +clearLayout(reason)
+    +exportTrace(options) Trace
+    -flush()
+    -measure(width) Box
+    -toLines(words, rtl) Line[]
+    -layoutFor(width) Box
+    -fontsReady(trace) boolean
+    -styleOf(element, cache) RunStyle
+    -baselineOffset(style, cache) number
+    -capHeight(font) number
+    -fontsUsed() Font[]
+    -applyRun(style)
+    -decorate(line, fillStyle)
+    -paint(time)
+  }
+
+  class CanvasHeading {
+    +static observedAttributes = ["level", "effect"]
+    +probeTag : "h1".."h6" «get»
+    +applySemantics() role=heading, aria-level
+    +attributeChangedCallback(name, before, after)
+  }
+
+  class CanvasParagraph {
+    +probeTag : "p" «get»
+    +applySemantics() role=paragraph
+  }
+
+  class EffectFn {
+    &lt;&lt;function&gt;&gt;
+    +call(ctx, info) fillStyle or void
+    info carries width, height, lines, box, color, time, drawText, cssVar
+  }
+
+  class pacman {
+    &lt;&lt;effect&gt;&gt;
+    reads --pacman-speed, --pacman-color
+    eats the text line by line
+  }
+
+  class shimmer {
+    &lt;&lt;effect&gt;&gt;
+    reads --heading-highlight
+    returns a gradient fillStyle
+  }
+
+  class LayoutTrace {
+    &lt;&lt;module js/layout-trace.js&gt;&gt;
+    +TRACE_VERSION = 1
+    +buildTrace(parts) Trace
+    +validateTrace(trace) string[]
+    +rehydrate(trace, stepId) Layout
+    +stepOf(trace, id) Step
+  }
+
+  class Controller {
+    &lt;&lt;inline module in index.html&gt;&gt;
+    blocks : CanvasBlock[]
+    start : HTMLButtonElement
+    stop : HTMLButtonElement
+    sync()
+  }
+
+  HTMLElement <|-- CanvasBlock
+  CanvasBlock <|-- CanvasHeading
+  CanvasBlock <|-- CanvasParagraph
+  CanvasBlock "1" *-- "1" ShadowRoot : attachShadow
+  ShadowRoot *-- "1" Probe : hidden real tag
+  Probe *-- "1" Slot : light DOM slotted in
+  ShadowRoot *-- "1" Canvas : painted output
+  CanvasBlock ..> LayoutTrace : imports
+  CanvasBlock "1" o-- "*" EffectFn : static effects
+  EffectFn <|.. pacman
+  EffectFn <|.. shimmer
+  Controller --> "2" CanvasBlock : start() stop() playing
+  Controller ..> CanvasBlock : listens play, pause
+      </pre>
+      <figcaption>
+        Class diagram. Private fields and methods are the <code>#</code> members
+        of <code>CanvasBlock</code>. The shadow tree holds a hidden probe of the
+        real tag with a slot inside it, and the canvas that is actually visible.
+      </figcaption>
+    </figure>
+
+    <h2>3. Dynamic: page load</h2>
+
+    <figure>
+      <pre class="mermaid">
+sequenceDiagram
+  autonumber
+  participant B as Browser
+  participant H as canvas-heading.js
+  participant P as canvas-paragraph.js
+  participant E as element (CanvasBlock subclass)
+  participant L as layoutFor / measure (private)
+  participant C as Controller (inline script)
+
+  B->>H: load module
+  H->>B: customElements.define("canvas-heading")
+  B->>P: load module
+  P->>B: customElements.define("canvas-paragraph")
+
+  loop for each canvas-heading and canvas-paragraph in the document
+    B->>E: constructor()
+    E->>E: attachShadow, create style + canvas
+    E->>E: rebuildProbe() creates hidden probeTag + slot
+    B->>E: attributeChangedCallback("effect")
+    E->>E: schedule() (no-op: not connected yet)
+    B->>E: connectedCallback()
+    E->>E: applySemantics() sets role / aria-level
+    E->>E: observe with ResizeObserver, MutationObserver, DPR query, fonts
+    E->>E: render()
+    E->>L: layoutFor(width)
+    Note over L: no trace, so measure(width)
+    L->>L: set probe width, one Range per word, getClientRects
+    L-->>E: box {lines, height, margin, font, color, css}
+    E->>E: size canvas to box, set host margin
+    E->>E: paint(null) plain text, no effect
+  end
+
+  B->>C: run inline module
+  C->>B: await customElements.whenDefined(both)
+  C->>C: wire Start / Stop click handlers
+  C->>E: addEventListener("play"), ("pause")
+  C->>C: sync() reads .playing, sets button disabled
+      </pre>
+      <figcaption>
+        Load sequence. Everything about the box comes from the probe, and
+        <code>render()</code> runs synchronously in
+        <code>connectedCallback</code> so the page never shows a wrong height.
+      </figcaption>
+    </figure>
+
+    <h2>4. Dynamic: Start, animate, Stop</h2>
+
+    <figure>
+      <pre class="mermaid">
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant C as Controller
+  participant E as each block
+  participant R as requestAnimationFrame
+  participant F as effects.pacman
+
+  U->>C: click Start
+  C->>E: start()
+  E->>E: playing = true, started = performance.now()
+  E->>R: requestAnimationFrame(tick)
+  E-->>C: dispatch "play"
+  C->>C: sync(): Start disabled, Stop enabled
+
+  loop every frame while playing
+    R->>E: tick(now)
+    E->>E: paint(now - started)
+    E->>E: clearRect, look up effects[effect attr]
+    E->>F: pacman(ctx, {lines, width, time, box, drawText, cssVar})
+    F->>E: drawText() paints every word
+    F->>F: destination-out erases lines above and up to the mouth
+    F->>F: draw Pac-Man at the mouth, chomp from sin(time)
+    F-->>E: returns nothing (drew its own frame)
+    E->>R: requestAnimationFrame(tick)
+  end
+
+  Note over C,F: if the effect throws: console.error,<br/>stop(), and the loop ends
+
+  U->>C: click Stop
+  C->>E: stop()
+  E->>E: playing = false, cancelAnimationFrame
+  E->>E: paint(null) repaints the plain text
+  E-->>C: dispatch "pause"
+  C->>C: sync(): Start enabled, Stop disabled
+      </pre>
+      <figcaption>
+        Animation sequence. The effect only ever touches the canvas. The layout,
+        and therefore the box the page sees, never changes while playing.
+      </figcaption>
+    </figure>
+
+    <h2>5. Dynamic: what triggers a re-layout</h2>
+
+    <figure>
+      <pre class="mermaid">
+sequenceDiagram
+  participant S as Source of change
+  participant E as CanvasBlock
+  participant R as render()
+
+  alt container width changed
+    S->>E: ResizeObserver callback
+    E->>R: render() synchronously, same frame
+  else effect or level attribute changed
+    S->>E: attributeChangedCallback
+    Note over S,R: a level change also calls<br/>rebuildProbe() and applySemantics()
+    E->>E: schedule()
+  else light DOM mutated
+    S->>E: MutationObserver callback
+    E->>E: clearLayout("dom-changed"), schedule()
+  else fonts loaded or devicePixelRatio changed
+    S->>E: fonts.loadingdone / media query change
+    E->>E: schedule()
+  end
+
+  Note over S,R: schedule() coalesces bursts:<br/>one rAF plus a 100 ms backstop timer for hidden tabs
+  E->>R: flush() then render()
+  R->>R: layoutFor(width), resize canvas, paint(playing ? elapsed : null)
+      </pre>
+      <figcaption>
+        Invalidation paths. A width change re-renders at once, everything else
+        is coalesced through <code>schedule()</code>.
+      </figcaption>
+    </figure>
+
+    <h2>6. Dynamic: element states</h2>
+
+    <figure>
+      <pre class="mermaid">
+stateDiagram-v2
+  direction LR
+  state "Animation" as A {
+    [*] --> Idle
+    Idle --> Playing : start() / dispatch play
+    Playing --> Idle : stop() / paint(null), dispatch pause
+    Playing --> Idle : effect throws / console.error, stop()
+    Playing --> Idle : disconnectedCallback / stop()
+  }
+  state "Trace (unused by index.html, always none here)" as T {
+    [*] --> none
+    none --> active : setLayout(valid) then render at the baked width
+    none --> invalid : setLayout(bad trace)
+    active --> width_mismatch : render at another width
+    active --> font_missing : a registered webfont has not arrived
+    active --> dom_changed : light DOM mutated
+    active --> probe_changed : rebuildProbe()
+    active --> cleared : clearLayout()
+    width_mismatch --> active : width returns to the baked value
+  }
+      </pre>
+      <figcaption>
+        State machines. The animation states are what the Start and Stop buttons
+        drive. The trace states exist on every block but <code>index.html</code>
+        never calls <code>setLayout</code>, so its blocks stay at
+        <code>none</code> and paint from the probe.
+      </figcaption>
+    </figure>
+
+    <h2>Reading the diagrams against the code</h2>
+
+    <table>
+      <thead>
+        <tr><th>Diagram element</th><th>Where it lives</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Controller, <code>sync()</code></td><td><code>index.html</code>, the inline module at the bottom of the body</td></tr>
+        <tr><td><code>CanvasBlock</code>, <code>effects.pacman</code>, <code>effects.shimmer</code></td><td><code>js/canvas-block.js</code></td></tr>
+        <tr><td><code>CanvasHeading</code></td><td><code>js/canvas-heading.js</code></td></tr>
+        <tr><td><code>CanvasParagraph</code></td><td><code>js/canvas-paragraph.js</code></td></tr>
+        <tr><td><code>buildTrace</code>, <code>validateTrace</code>, <code>rehydrate</code>, <code>stepOf</code></td><td><code>js/layout-trace.js</code></td></tr>
+        <tr><td>Link and code colours, button styling</td><td><code>css/style.css</code>, which reaches the slotted inline runs</td></tr>
+      </tbody>
+    </table>
+  </body>
+</html>

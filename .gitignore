@@ -1,0 +1,5 @@
+# Tool scratch directories. These are per-machine caches and logs, not sources.
+.sinew/
+.playwright-mcp/
+.serena/cache/
+.serena/memories/

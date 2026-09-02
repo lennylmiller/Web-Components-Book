@@ -1,21 +1,56 @@
 <!DOCTYPE html>
 <html lang="en">
-
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>My Dabble</title>
+    <title>Canvas blocks: text painted, not laid out</title>
     <link href="css/style.css" rel="stylesheet">
-    <script src="js/index.js" type="module"></script>
+    <script src="js/canvas-heading.js" type="module"></script>
+    <script src="js/canvas-paragraph.js" type="module"></script>
   </head>
-
-  <header>
-    <my-element>Header</my-element>
-  </header>
   <body>
-    <my-element>Body</my-element>
+    <h1>Heading 1</h1> 
+    <canvas-heading id="heading" level="2" effect="pacman">Heading 2</canvas-heading>
+
+    <canvas-paragraph id="paragraph" effect="pacman">
+      This paragraph is <em>not laid out</em> by the browser — every word of it is
+      painted into a <code>canvas</code>. Inline runs keep their own style, so
+      <strong>this is bold</strong>, <a href="#anchor">this is a link</a>, and the
+      browser still decides where the lines break and how tall the box is. It
+      occupies exactly the space a real <code>p</code> would, and the text below it
+      never moves.
+    </canvas-paragraph>
+
+    <p class="controls">
+      <button id="start" type="button">Start</button>
+      <button id="stop" type="button" disabled>Stop</button>
+    </p>
+
+    <script type="module">
+      await Promise.all([
+        customElements.whenDefined('canvas-heading'),
+        customElements.whenDefined('canvas-paragraph'),
+      ]);
+
+      const blocks = [...document.querySelectorAll('canvas-heading, canvas-paragraph')];
+      const start = document.querySelector('#start');
+      const stop = document.querySelector('#stop');
+
+      start.addEventListener('click', () => blocks.forEach(block => block.start()));
+      stop.addEventListener('click', () => blocks.forEach(block => block.stop()));
+
+      // The elements own the playing state and announce it, so the buttons stay
+      // right even if something else starts or stops them.
+      const sync = () => {
+        const playing = blocks.some(block => block.playing);
+        start.disabled = playing;
+        stop.disabled = !playing;
+      };
+      blocks.forEach(block => {
+        block.addEventListener('play', sync);
+        block.addEventListener('pause', sync);
+      });
+      sync();
+    </script>
   </body>
-  <footer>
-    <my-element><Footer:w></Footer:w></my-element>
-  </footer>
 </html>
