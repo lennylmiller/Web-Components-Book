@@ -162,6 +162,14 @@
         celebrate(li, !todo.done);
       });
 
+      list.addEventListener('click', event => {
+        const button = event.target.closest('canvas-button.delete');
+        const li = button?.closest('li[data-id]');
+        if (!li) return;
+        const todo = todos.find(item => item.id === li.dataset.id);
+        commit(remove(todos, li.dataset.id), `Deleted "${todo.text}"`);
+      });
+
       // Ticking a box plays a boing and sends the text on a ricochet: it
       // slams into the Delete button, flies back and hits the checkbox, then
       // settles with a few random rebounds off the checkbox. Unticking runs
