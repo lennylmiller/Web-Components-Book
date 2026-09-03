@@ -31,6 +31,7 @@ Any static server works. There is nothing to compile first.
 | `compare.html` | The test harness. It diffs a canvas block against a real `<p>` pixel by pixel, then diffs a trace-fed block against a probe-measured twin. Watch the console for `VERDICT EXACT MATCH` and `VERDICT LOSSLESS ROUND TRIP`. |
 | `hello-element.html` | `<my-element>`, a component that reads the landmark it was dropped into and introduces itself accordingly. The plainest custom element in the book. |
 | `todo.html` | A todo list where every control is painted: `<canvas-input>`, `<canvas-button>`, `<canvas-checkbox>`, and a `<canvas-paragraph>` per item. A real form, `required`, `FormData`, and localStorage. Delete is a painted 3-2-1 countdown you can cancel, then three explosions across the row: the countdown is the undo window and the blast is the receipt. Ends with an honest account of what canvas can and cannot do for a form. |
+| `todo-clippy.html` | The same list with Clippy behind the top-right corner. Press Help and the corner folds back, he pushes his way out, walks down the page on the tops of real elements to the first todo row, and a balloon appears. The paperclip and the flap are painted; the balloon is a real `<dialog>` in the top layer. |
 | `documents.html` | UML views of `index.html` and the modules it loads: a dependency graph, the class diagram, and sequence and state diagrams for load, Start/Stop and re-layout. The one page that fetches something from outside the repo (Mermaid, to render the diagrams). |
 
 ## The elements
@@ -199,6 +200,72 @@ Delete button's text and accessible name flip to Cancel. Reduced motion keeps
 the countdown as static swaps and drops the explosion. The design is in
 `DEMOLITION.md`.
 
+## Clippy
+
+`todo-clippy.html` puts an assistant behind the page. The design is in
+[CLIPPY.md](CLIPPY.md); two slices are built: peel and emerge, and walking.
+
+```html
+<clippy-peel>
+  <clippy-agent slot="behind" target="#list li, #empty" stand="0.8">
+    <p>What the balloon says.</p>
+  </clippy-agent>
+  …the page…
+</clippy-peel>
+```
+
+**`<clippy-peel>`** (`js/clippy-peel.js`) wraps the page. Its content is
+painted on an opaque sheet (`--clippy-paper`) and cut by a `clip-path`; a
+canvas at the corner paints the folded flap. Both read the fold from one
+custom property, `--clippy-peel`, through `js/clippy-geometry.js`, which is
+pure data and covered by `node --test`: the test that matters checks that the
+clip's crease and the flap's crease are the same line. `--clippy-peel-size`
+is how far the fold goes when open (default `150px`). Methods `openPeel()` and
+`closePeel()` return promises that settle when the fold does; `peel` reads or
+sets the fold directly; `size` and `open` are getters. A `peel` event fires
+on every frame of the fold with `{ peel, size, progress }`. Whatever sits in
+the `behind` slot is at the corner, under the content: the fold reveals it.
+A `front` slot is a layer over the content and the flap, covering the whole
+element and taking no input; that is where he walks. `showFloors(surfaces)`
+and `hideFloors()` draw the walkable surfaces into it for debugging.
+
+**`<clippy-agent>`** (`js/clippy-agent.js`) is the paperclip and the balloon.
+The paperclip is a canvas, `aria-hidden` and transparent to the pointer, and
+is not painted at all while the corner is flat. His pose is a function of the
+peel's `progress`: he comes out of the corner head-first, leaning into the
+flap, and stands up when it is back. Then he walks: the top edges of real
+block elements inside the peel are floors (`floors`, a selector, default
+`h1, h2, h3, p, li, form`), he moves himself into the peel's `front` slot,
+falls onto the nearest one, and follows a route to `target` (a selector; the
+first match that is a surface), standing `stand` of the way along it. The
+route comes from `js/clippy-surfaces.js`, which is pure and covered by
+`node --test`: rects in, surfaces out, and a deliberately dumb planner that
+walks, hops when the gap clears, drops when the next floor is lower, and
+takes one long leap when nothing is reachable rather than getting stuck. He
+is anchored to a surface identity, the element plus a fraction along its top
+edge, never to pixels: a resize or a reflow moves him with the element, and a
+deleted row re-plans from where he is. Every canvas is sprite-sized and moved
+with a transform, so walking wakes no `ResizeObserver` inside the painted
+controls. Set `debug` on the agent to draw the floors. The balloon is the
+element's own light DOM slotted into a real `<dialog>`, shown with
+`showPopover()`. A non-modal
+`dialog.show()` does not enter the top layer, only `showModal()` and popovers
+do, and modal would make the page inert; a popover also leaves focus alone,
+so a balloon cannot pull the caret out of an input. Methods: `summon()`,
+`dismiss()`, `toggle()`. Getters: `open`, `out`, `feet`, `anchor`. Events:
+`open` and `close`. Escape and the Close button dismiss: he leaps back to the
+corner, the fold shuts, and focus returns to whatever summoned him.
+
+`js/clippy-rig.js` paints the paperclip from a pose (`lean`, `brow`, `blink`,
+`squash`) and knows nothing about the page. `js/canvas-surface.js` is the
+bitmap housekeeping the Clippy elements share.
+
+`prefers-reduced-motion` skips the fold, the walk and the blink and goes
+straight to the balloon, with him already standing at the target.
+
+Custom properties: `--clippy-peel-size`, `--clippy-height`, `--clippy-paper`,
+`--clippy-paper-shade`, `--clippy-balloon`, `--clippy-wire`, `--clippy-brow`.
+
 ## Layout traces
 
 A trace is the whole layout as JSON: every word position, line break, baseline
@@ -256,7 +323,8 @@ Node's built-in runner. No dependencies and no config. Keep the quotes: without
 the glob, `node --test js/` tries to execute `canvas-block.js` as a test file
 and it references `HTMLElement`, which does not exist in Node.
 
-That covers the trace schema and the todo store. Anything needing a DOM is
+That covers the trace schema, the todo store, the peel geometry and the
+route planner. Anything needing a DOM is
 covered by `compare.html` in a browser, and by opening `todo.html`.
 
 ## Repo layout
@@ -267,6 +335,7 @@ xray.html               trace-fed paragraph with the xray overlay
 compare.html            pixel-diff harness
 hello-element.html      my-element demo
 todo.html               painted form controls + localStorage todo list
+todo-clippy.html        the same list, with Clippy behind the corner
 documents.html          UML views of index.html and its modules
 css/style.css           page styles (compare.html and todo.html carry their own)
 js/canvas-block.js      the base class: measure, paint, trace
@@ -279,6 +348,13 @@ js/canvas-checkbox.js   <canvas-checkbox>
 js/todo-store.js        the todo list as pure data
 js/todo-store.test.js   node --test coverage of the store
 js/canvas-surface.js    shared bitmap housekeeping (DPR, sizing, scheduling)
+js/clippy-geometry.js   the corner peel as numbers
+js/clippy-geometry.test.js  node --test coverage of the peel geometry
+js/clippy-surfaces.js   walkable surfaces and the route planner
+js/clippy-surfaces.test.js  node --test coverage of the planner
+js/clippy-peel.js       <clippy-peel>: the corner folds back
+js/clippy-agent.js      <clippy-agent>: the paperclip and the balloon
+js/clippy-rig.js        paints a paperclip from a pose
 js/demolition.js        the Delete countdown as pure data
 js/demolition.test.js   node --test coverage of the countdown
 js/demolition-overlay.js the countdown and blast painted over a todo row

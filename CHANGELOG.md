@@ -23,6 +23,27 @@ the semantics, the canvas only paints.
   ends with a plain account of what canvas can and cannot do for a form.
 - **`js/todo-store.js`** — the list as pure data with the storage injected, and
   18 `node --test` cases over it.
+- **Clippy, first slice.** `todo-clippy.html` is `todo.html` with an
+  assistant behind the top-right corner. `<clippy-peel>`
+  (`js/clippy-peel.js`) folds the corner back with a `clip-path` and a painted
+  flap that both read one custom property, `--clippy-peel`, through
+  `js/clippy-geometry.js`, whose `node --test` cases pin the clip's crease and
+  the flap's crease to the same line. `<clippy-agent>` (`js/clippy-agent.js`)
+  is a painted paperclip, `aria-hidden` and invisible until the fold, whose
+  pose follows the fold's progress so he pushes his way out; the balloon is
+  the element's light DOM in a real `<dialog>` shown with `showPopover()`, so
+  it is in the top layer and its text is real. `js/clippy-rig.js` paints the
+  paperclip; `js/canvas-surface.js` is the DPR, sizing and scheduling code the
+  two Clippy elements share. The design, and the rest of the plan, is in
+  `CLIPPY.md`.
+- **Clippy walks.** The top edges of real block elements are floors.
+  `js/clippy-surfaces.js` turns their rects into surfaces and plans a route
+  (walk, hop, drop, fall, leap), pure and under `node --test`. The agent
+  leaves the corner for the peel's new `front` layer, falls onto the nearest
+  floor, follows the route to `target`, and anchors himself to the element
+  plus a fraction along it, so a reflow moves him with the page and a deleted
+  row re-plans from where he stands. The sprite is moved by a transform and
+  the only loop is the route itself. `debug` on the agent draws the floors.
 - **Demolition.** Delete on `todo.html` is a painted 3-2-1 countdown, then
   three explosions across the row, then the item is gone. The countdown is an
   undo window and the blast is the receipt: a second click or Escape cancels,

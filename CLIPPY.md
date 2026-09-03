@@ -3,10 +3,11 @@
 A design for `<clippy-agent>`: an assistant that peels back the top corner of
 the page, climbs out, and walks around on the layout.
 
-**Status: proposal. None of this is built.** No file named in here exists yet.
-The point of writing it down first is that the interesting decisions are all
-made before any of it is written, and two of them are easy to get wrong in a way
-that is expensive to undo.
+**Status: peel, emerge and walking are built** (`todo-clippy.html`, see the
+end of this file). The speaking policy and the brain are still a proposal. The point of writing it down first was
+that the interesting decisions are all made before any of it is written, and
+two of them are easy to get wrong in a way that is expensive to undo. One of
+them was wrong in the first draft; see the correction under "Why `<dialog>`".
 
 ## The rule
 
@@ -34,20 +35,32 @@ is to help would be the worst version of it in the repo.
 | The corner flap | Ornament | Canvas |
 | The page beneath | Content | Untouched except for a `clip-path` |
 
-### Why `<dialog>`
+### Why `<dialog>`, shown as a popover
 
-`dialog.show()` (non-modal — not `showModal()`) is the real element underneath,
-the same way a real `<input>` is the real element under `<canvas-input>`. It is
-worth using rather than a positioned `<div>` for reasons that are otherwise
-hand-rolled and got wrong:
+A real `<dialog>` is the real element underneath, the same way a real
+`<input>` is the real element under `<canvas-input>`. It is in the
+accessibility tree, and the text inside it is selectable, translatable and
+reachable by find-in-page.
 
-- **The top layer.** A dialog renders above everything regardless of stacking
-  context, so it escapes every `overflow: hidden` on the page. No portal, no
-  mounting at the document root, no z-index arms race.
-- Esc closes it, without a keydown listener.
-- `::backdrop` exists if it is ever wanted.
-- It is in the accessibility tree, and the text inside it is selectable,
-  translatable and reachable by find-in-page.
+**Correction to the first draft.** It said `dialog.show()` puts the dialog in
+the top layer. It does not. Only `showModal()` and popovers enter the top
+layer, and modal makes the rest of the page inert, which is the opposite of
+what a helper balloon wants. So the dialog carries a `popover` attribute and
+is opened with `showPopover()`:
+
+- **The top layer.** Above everything regardless of stacking context, so it
+  escapes every `overflow: hidden` on the page. No portal, no z-index.
+- **Focus stays where it is.** `show()` runs the dialog focusing steps and
+  moves focus into the dialog; `showPopover()` does not. A balloon that
+  appears while someone is typing must not pull the caret out of the input.
+  Summoned mode moves focus to the balloon deliberately, because the user
+  asked.
+- **It is `manual`, not `auto`.** An auto popover light-dismisses on any
+  outside pointerdown, so the Help button that opened it would close it and
+  then reopen it on the click. Escape is one keydown listener.
+- **It is position: fixed.** Top-layer elements are, while the peel scrolls
+  with the page, so the balloon is placed from the paperclip's viewport rect
+  and re-placed on scroll and resize.
 
 ## The corner peel
 
@@ -221,9 +234,55 @@ this repo ever growing a `package.json`.
   dialog takes input. One missing declaration makes the whole page dead in the
   corner.
 
-## First slice
+## First slice (built)
 
 Peel and emerge. No walking, no policy, no brain — the fold opens, the flap
 paints, a dialog appears with static text, Esc closes it and the fold shuts.
 That exercises the geometry pinning, the top-layer behaviour and the
 pointer-events layering, which is where the design is most likely to be wrong.
+
+What it settled, beyond the dialog correction above:
+
+- **The page needs its own sheet.** Text has no background, so "behind the
+  page" only means anything if the clipped content paints an opaque sheet
+  (`--clippy-paper`). Without it he showed between the letters with the
+  corner flat.
+- **Two canvases, neither viewport-sized** (open decision 3). The flap is a
+  corner-sized canvas; the paperclip is a sprite-sized one in the `behind`
+  slot at z-index -1 inside an isolated host. He is literally behind the
+  page and the cut reveals him.
+- **He pushes.** The peel fires a `peel` event every frame with its
+  progress, and his pose is a pure function of it: shoulder in the flap and
+  straining at 0, standing at 1. The fold's own animation is the only loop;
+  a settled corner is one static frame.
+- **The seam is a unit test.** `js/clippy-geometry.js` derives the clip
+  polygon and the flap triangle from one number, and
+  `js/clippy-geometry.test.js` checks they share a crease.
+- **`canvas-surface.js` exists.** The Clippy elements were the third consumer
+  TODOS.md was waiting for. `CanvasBlock` and `CanvasControl` have not moved
+  onto it yet.
+
+## Second slice (built): walking
+
+He walks on the content, not in front of it in his own plane (open decision
+2), and the surface identity anchoring above is what made it tractable:
+
+- **`js/clippy-surfaces.js`** is the pure half: rects in, surfaces out, and
+  `planRoute()`, which is exactly as dumb as promised. Greedy toward the goal;
+  hop when the gap clears and the rise is within reach; any drop is fine; and
+  when nothing is reachable, one long leap, because a character who can get
+  stuck is worse than one who cheats. Covered by `node --test`.
+- **The peel grew a `front` layer.** He leaves the `behind` slot for it the
+  moment he steps off the corner, so the same element is behind the page
+  while emerging and in front of it while walking. Both layers take no input.
+- **One sprite, moved by a transform.** Never a page-sized canvas, except the
+  debug floor overlay, which exists only while `debug` is set.
+- **Anchored to an element and a fraction.** A `ResizeObserver` on the peel
+  and a `MutationObserver` on its subtree re-derive his position from the
+  anchor after any reflow; if the element is gone, he re-plans from where he
+  is, and the peel's bottom edge is always a floor. Verified by removing the
+  row under him: he took the row that slid into its place, and when it came
+  back he moved down with the row he was on.
+- **Summoned mode got slower.** Fold, emerge and walk are about two seconds
+  to the first todo row. The design said summoned should be fast; this is
+  the cost of the joke, and reduced motion still gets the balloon at once.

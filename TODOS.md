@@ -86,15 +86,41 @@ feature to route around the registry for this reason: it wanted a one-shot paint
 over the whole row and could not have one, so it is a separate canvas composed
 on `CanvasSurface`.
 
+## Clippy
+
+### Volunteering and the brain are not built
+**Priority:** P2
+Peel, emerge and walk are built. Still to come: `clippy-policy.js` (the
+budget and backoff, clock and storage injected, `node --test`), the signals
+on `todo.html` that would feed it (an `invalid` submit, a refused save, a
+pile of done items), and the injected brain with canned responses. The
+balloon is positioned from his viewport rect on scroll and resize; CSS anchor
+positioning would do that for free once it is everywhere.
+
+### The walk is a route player, not a rig with idles
+**Priority:** P3
+Walking, hopping, falling and landing are poses computed per frame from the
+step being played. There is no idle escalation, no set pieces and no
+probabilistic exits; the blink is a timer. The route also does not re-plan
+mid-step if the floor moves under him while he is moving; it settles once he
+arrives.
+
+### He walks through the painted controls
+**Priority:** P3
+He stands on a row's top edge and is taller than a row, so his body crosses
+the row above, including the input. Cosmetic, and `--clippy-height` can make
+him shorter, but a walker that steps around controls would be better.
+
 ## Form controls
 
-### `CanvasBlock` and `CanvasControl` carry the same fifty lines twice
+### `CanvasBlock` and `CanvasControl` have not moved onto `canvas-surface.js`
 **Priority:** P3
 DPR watching, `schedule()` with the hidden-tab backstop, bitmap sizing and the
 font shorthand builder are duplicated between `js/canvas-block.js` and
-`js/canvas-control.js`. Deliberate for now: the block's private fields cannot
-be shared with a subclass, and two copies are cheaper than a helper module with
-one consumer each. Extract a `canvas-surface.js` when a third consumer appears.
+`js/canvas-control.js`. The third consumer arrived (the Clippy elements) and
+the shared code was extracted to `js/canvas-surface.js`, but the two bases
+still carry their own copies. Moving them is a separate change: it touches
+every painted element and must be verified by `compare.html`'s pixel diff.
 
 ### Only the controls the todo list needed exist
 **Priority:** P3
