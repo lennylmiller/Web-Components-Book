@@ -21,8 +21,13 @@
       #list li {
         display: flex; align-items: center; gap: 0.6rem; list-style: none;
         padding: 0.35rem 0; border-bottom: 1px solid #eee;
-        /* The Delete countdown paints an absolute canvas over the row. */
+        /* The Delete countdown paints an absolute canvas over the row, and
+           the explosion is contained to the row by clipping it. clip-path,
+           not overflow: hidden, because overflow clips at the padding edge,
+           one pixel above the border the fuse burns; inset(0) clips at the
+           border edge and keeps the fuse. */
         position: relative;
+        clip-path: inset(0);
       }
       /* Page rules beat the shadow :host margin, so the paragraph sits flush. */
       #list canvas-paragraph { flex: 1; margin: 0; }
@@ -110,8 +115,9 @@
 
     <script type="module">
       import { STORAGE_KEY, add, load, remove, save, toggle } from './js/todo-store.js';
-      import { DURATION, STEPS, TICK_HZ } from './js/demolition.js';
+      import { DURATION } from './js/demolition.js';
       import { countdown } from './js/demolition-overlay.js';
+      import { boing, explode, tick } from './js/demolition-audio.js';
 
       await Promise.all(
         ['canvas-input', 'canvas-button', 'canvas-checkbox', 'canvas-paragraph']
@@ -179,11 +185,13 @@
         celebrate(li, !todo.done);
       });
 
-      // Delete is a three-second countdown, and the countdown is an undo
-      // window: a second click cancels, Escape cancels, a reload cancels, and
-      // the item is not removed until the clock runs out. The numerals are
-      // painted (ornament); the announcement goes through #status (content),
-      // once at the start with the way out, once at the end.
+      // Delete is a three-second countdown and then three explosions across
+      // the row. The countdown is an undo window and the explosion is the
+      // receipt: a second click cancels, Escape cancels, a reload cancels,
+      // and the item is not removed until the smoke clears. The numerals and
+      // the blast are painted (ornament); the announcement goes through
+      // #status (content), once at the start with the way out, once at the
+      // end.
       list.addEventListener('click', event => {
         const button = event.target.closest('canvas-button.delete');
         const li = button?.closest('li[data-id]');
@@ -201,7 +209,9 @@
           to: li.querySelector('canvas-checkbox').getBoundingClientRect().right - row.left,
           duration: DURATION,
           reducedMotion: reducedMotion.matches,
-          onStep: tick,
+          onStep: step => tick(audio, step),
+          // The bangs at the same stagger as the painted bursts.
+          onZero: bursts => explode(audio, bursts.map(burst => burst.delay)),
           onDone: () => {
             pending.delete(id);
             // The row goes while focus is inside it. Move focus on purpose:
@@ -253,7 +263,7 @@
       };
 
       function celebrate(li, done) {
-        boing(done);
+        boing(ensureAudio(), done);
         if (reducedMotion.matches) return;
         const paragraph = li.querySelector('canvas-paragraph');
         const { keyframes, duration } = ricochet(li, paragraph, !done);
@@ -312,64 +322,9 @@
         return { keyframes, duration };
       }
 
-      // A spring: a sine whose pitch sweeps and wobbles as it settles, under a
-      // fast attack and a long decay. Ticking sweeps down (a boing); unticking
-      // sweeps up (the same boing, inverted). Synthesised here so there is no
-      // asset to fetch. The context is created inside the change handler,
-      // which is a user gesture, so autoplay policy lets it start.
-      function boing(down) {
-        try {
-          if (!ensureAudio()) return;
-          const t = audio.currentTime;
-          const osc = audio.createOscillator();
-          const wobble = audio.createOscillator();
-          const wobbleGain = audio.createGain();
-          const gain = audio.createGain();
-          const [from, to] = down ? [880, 140] : [140, 880];
-          const [wobbleFrom, wobbleTo] = down ? [14, 4] : [4, 14];
-
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(from, t);
-          osc.frequency.exponentialRampToValueAtTime(to, t + 0.45);
-
-          wobble.type = 'sine';
-          wobble.frequency.setValueAtTime(wobbleFrom, t);
-          wobble.frequency.exponentialRampToValueAtTime(wobbleTo, t + 0.45);
-          wobbleGain.gain.setValueAtTime(120, t);
-          wobbleGain.gain.exponentialRampToValueAtTime(10, t + 0.45);
-          wobble.connect(wobbleGain).connect(osc.frequency);
-
-          gain.gain.setValueAtTime(0.0001, t);
-          gain.gain.exponentialRampToValueAtTime(0.35, t + 0.015);
-          gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
-
-          osc.connect(gain).connect(audio.destination);
-          osc.start(t);
-          wobble.start(t);
-          osc.stop(t + 0.5);
-          wobble.stop(t + 0.5);
-        } catch { /* no Web Audio: the bounce still happens */ }
-      }
-
-      // One short blip per numeral, rising in pitch across the three so the
-      // countdown tightens rather than ticks. The bang belongs to the second
-      // slice, and so does moving these into a file of their own.
-      function tick(step) {
-        try {
-          if (!ensureAudio()) return;
-          const t = audio.currentTime;
-          const osc = audio.createOscillator();
-          const gain = audio.createGain();
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(TICK_HZ[STEPS - step] ?? TICK_HZ[0], t);
-          gain.gain.setValueAtTime(0.0001, t);
-          gain.gain.exponentialRampToValueAtTime(0.3, t + 0.005);
-          gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
-          osc.connect(gain).connect(audio.destination);
-          osc.start(t);
-          osc.stop(t + 0.05);
-        } catch { /* no Web Audio: the countdown still runs */ }
-      }
+      // The sounds live in js/demolition-audio.js with the context passed in:
+      // the boing for the ricochet, the ticks for the countdown, the bangs
+      // for the blast. Nothing is fetched; all of it is synthesised.
 
       /** Reconcile the list by id, so a just-toggled checkbox keeps focus. */
       function render() {

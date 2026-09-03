@@ -23,6 +23,17 @@ the semantics, the canvas only paints.
   ends with a plain account of what canvas can and cannot do for a form.
 - **`js/todo-store.js`** — the list as pure data with the storage injected, and
   18 `node --test` cases over it.
+- **Demolition.** Delete on `todo.html` is a painted 3-2-1 countdown, then
+  three explosions across the row, then the item is gone. The countdown is an
+  undo window and the blast is the receipt: a second click or Escape cancels,
+  a reload cancels, and the store is not touched until the smoke clears.
+  `js/demolition.js` is the countdown and the blast as pure data with the
+  random source injected, so `node --test` pins that three bursts never stack
+  and no particle leaves the row; `js/demolition-overlay.js` paints it on
+  `CanvasSurface`, timers for the schedule and rAF only for the painting, so a
+  background tab still finishes on time; `js/demolition-audio.js` holds the
+  ticks, the bangs and the ricochet's boing with the `AudioContext` injected.
+  The design is in `DEMOLITION.md`.
 - **`documents.html`** — UML views of `index.html` and the modules it loads,
   rendered with Mermaid from a CDN. The only page that fetches anything from
   outside the repo; the diagram sources stay readable as text without it.

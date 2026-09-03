@@ -4,9 +4,10 @@ A design for what happens when you press Delete on `todo.html`: a 3-2-1
 countdown you can see and hear, then three explosions across the row, then the
 item is gone.
 
-**Status: first slice built.** The countdown ("First slice", at the end) is in
-`todo.html`, `js/demolition.js` and `js/demolition-overlay.js`. The explosion,
-the bang and `js/demolition-audio.js` are not built. Before this, `todo.html`
+**Status: built.** Both slices: the countdown, then the explosion. It lives in
+`todo.html`, `js/demolition.js`, `js/demolition-overlay.js` and
+`js/demolition-audio.js`, with the pure parts under `node --test`. Where the
+build departs from the text below it says so inline. Before this, `todo.html`
 deleted on the click, synchronously, in five lines.
 
 ## The finding
@@ -146,6 +147,12 @@ the `<li>` clips it. That needs one enabling change:
 
 `position: relative` on a flex item does not disturb the row. `overflow: hidden`
 is what does the containing.
+
+*As built:* `clip-path: inset(0)` rather than `overflow: hidden`. Overflow
+clips at the padding edge, which is one pixel above the border the fuse burns,
+so the fuse would vanish with the particles. A clip-path inset clips at the
+border edge and keeps it, and it makes the row neither a scroll container nor
+a containing block for anything else.
 
 But that box is roughly 30px tall and 700px wide, which is a terrible aspect
 ratio for an explosion. Vertical particles clip almost immediately. Two honest

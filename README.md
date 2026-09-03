@@ -30,7 +30,7 @@ Any static server works. There is nothing to compile first.
 | `xray.html` | A paragraph with no light DOM at all. Three lines and 39 words come entirely from `traces/paragraph-prose-480.trace.json`, with the `xray` overlay drawing the line boxes, baselines and word bounds on top. |
 | `compare.html` | The test harness. It diffs a canvas block against a real `<p>` pixel by pixel, then diffs a trace-fed block against a probe-measured twin. Watch the console for `VERDICT EXACT MATCH` and `VERDICT LOSSLESS ROUND TRIP`. |
 | `hello-element.html` | `<my-element>`, a component that reads the landmark it was dropped into and introduces itself accordingly. The plainest custom element in the book. |
-| `todo.html` | A todo list where every control is painted: `<canvas-input>`, `<canvas-button>`, `<canvas-checkbox>`, and a `<canvas-paragraph>` per item. A real form, `required`, `FormData`, and localStorage. Delete is a painted 3-2-1 countdown that you can cancel: the animation is the undo window. Ends with an honest account of what canvas can and cannot do for a form. |
+| `todo.html` | A todo list where every control is painted: `<canvas-input>`, `<canvas-button>`, `<canvas-checkbox>`, and a `<canvas-paragraph>` per item. A real form, `required`, `FormData`, and localStorage. Delete is a painted 3-2-1 countdown you can cancel, then three explosions across the row: the countdown is the undo window and the blast is the receipt. Ends with an honest account of what canvas can and cannot do for a form. |
 | `documents.html` | UML views of `index.html` and the modules it loads: a dependency graph, the class diagram, and sequence and state diagrams for load, Start/Stop and re-layout. The one page that fetches something from outside the repo (Mermaid, to render the diagrams). |
 
 ## The elements
@@ -178,18 +178,26 @@ number and date inputs, `<select>` and `<textarea>` are not built.
 `js/todo-store.js` is the list as pure data (`load`, `save`, `add`, `toggle`,
 `remove`), with the storage passed in, so it is covered by `node --test`.
 
-Delete on `todo.html` is a three-second countdown, and the countdown is an undo
-window: a second click or Escape cancels, a reload cancels, and the item is not
-removed until the clock runs out. `js/demolition.js` is the countdown as pure
-data (`at(t)` says which numeral shows and how much of the fuse has burnt) and
-is covered by `node --test`; `js/demolition-overlay.js` paints it over the row
-on a `CanvasSurface`, numerals centred and the row's own bottom border burning
-from Delete back toward the checkbox. The schedule is timers and only the
-painting is `requestAnimationFrame`, so a background tab finishes the delete on
-time and simply does not draw. The pending rows live in the page, never in the
-store. The numerals are ornament; `#status` announces once at the start with
-the way out, and the Delete button's text and accessible name flip to Cancel.
-See `DEMOLITION.md` for the design and the explosion that comes next.
+Delete on `todo.html` is a three-second countdown, then three explosions across
+the row, then the item is gone. The countdown is an undo window and the blast
+is the receipt: a second click or Escape cancels, a reload cancels, and the
+item is not removed until the smoke clears. `js/demolition.js` is all of it as
+pure data with the random source injected: `at(t)` says which numeral shows
+and how much of the fuse has burnt, `burstOrigins()` places three bursts that
+are always inset and never stacked, `burstAt()` gives a burst's flash, ring and
+particles at a moment, and `node --test` pins that no particle ever leaves the
+row. `js/demolition-overlay.js` paints it over the row on a `CanvasSurface`:
+numerals centred, the row's own bottom border burning from Delete back toward
+the checkbox, then the bursts, clipped to the row by `clip-path`. The schedule
+is timers and only the painting is `requestAnimationFrame`, so a background tab
+finishes the delete on time and simply does not draw. `js/demolition-audio.js`
+holds the ticks, the bangs and the ricochet's boing with the `AudioContext`
+passed in, and caps two blasts inside half a second to one sound. The pending
+rows live in the page, never in the store. The numerals and the blast are
+ornament; `#status` announces once at the start with the way out, and the
+Delete button's text and accessible name flip to Cancel. Reduced motion keeps
+the countdown as static swaps and drops the explosion. The design is in
+`DEMOLITION.md`.
 
 ## Layout traces
 
@@ -273,7 +281,9 @@ js/todo-store.test.js   node --test coverage of the store
 js/canvas-surface.js    shared bitmap housekeeping (DPR, sizing, scheduling)
 js/demolition.js        the Delete countdown as pure data
 js/demolition.test.js   node --test coverage of the countdown
-js/demolition-overlay.js the countdown painted over a todo row
+js/demolition-overlay.js the countdown and blast painted over a todo row
+js/demolition-audio.js  boing, ticks and bangs, AudioContext injected
+js/demolition-audio.test.js node --test coverage of the sounds
 js/layout-trace.js      trace schema, validation, rehydration
 js/layout-trace.test.js node --test coverage of the schema
 js/effects/xray.js      the xray effect
