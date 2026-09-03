@@ -3,8 +3,10 @@
 A design for `<clippy-agent>`: an assistant that peels back the top corner of
 the page, climbs out, and walks around on the layout.
 
-**Status: peel, emerge and walking are built** (`todo-clippy.html`, see the
-end of this file). The speaking policy and the brain are still a proposal. The point of writing it down first was
+**Status: built** (`todo-clippy.html`, see the end of this file): peel and
+emerge, walking, the speaking policy, and a canned brain behind the injected
+interface. What follows is the design as written before any of it existed,
+with corrections where building it proved the draft wrong. The point of writing it down first was
 that the interesting decisions are all made before any of it is written, and
 two of them are easy to get wrong in a way that is expensive to undo. One of
 them was wrong in the first draft; see the correction under "Why `<dialog>`".
@@ -50,9 +52,12 @@ is opened with `showPopover()`:
 
 - **The top layer.** Above everything regardless of stacking context, so it
   escapes every `overflow: hidden` on the page. No portal, no z-index.
-- **Focus stays where it is.** `show()` runs the dialog focusing steps and
-  moves focus into the dialog; `showPopover()` does not. A balloon that
-  appears while someone is typing must not pull the caret out of the input.
+- **Focus is put back.** `show()` runs the dialog focusing steps and moves
+  focus into the dialog. So, it turned out, does `showPopover()` on a
+  `<dialog>`: a plain popover leaves focus alone, a dialog shown as one does
+  not (measured in Chrome while building the third slice). A balloon that
+  appears while someone is typing must not pull the caret out of the input,
+  so a volunteered balloon restores the previously focused element at once.
   Summoned mode moves focus to the balloon deliberately, because the user
   asked.
 - **It is `manual`, not `auto`.** An auto popover light-dismisses on any
@@ -286,3 +291,22 @@ He walks on the content, not in front of it in his own plane (open decision
 - **Summoned mode got slower.** Fold, emerge and walk are about two seconds
   to the first todo row. The design said summoned should be fast; this is
   the cost of the joke, and reduced motion still gets the balloon at once.
+
+## Third slice (built): when he is allowed to speak
+
+`js/clippy-policy.js` is the budget above, verbatim, with the clock and the
+storage injected so it runs under `node --test`. What building it settled:
+
+- **Volunteered mode does not walk.** He folds the corner and speaks from
+  behind it. Walking is the summoned reward; an unasked-for appearance
+  should be as small as it can be, and it must not move focus. The popover
+  did not guarantee that after all (see the correction above), so the agent
+  restores focus itself and the harness checks it.
+- **The words are page HTML.** A suggestion id names a
+  `<template data-suggestion>` in the agent's light DOM, with placeholders
+  filled from the signal's context. The brain scores; it does not write.
+- **The page says why he stayed quiet.** `signal()` returns the verdict and
+  `todo-clippy.html` prints it, so the policy is visible, not folklore.
+- **Escape is ambiguous.** From anywhere on the page it dismisses a tip and
+  backs it off, which punishes an Escape meant for something else. Noted in
+  TODOS.md rather than solved.

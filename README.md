@@ -203,7 +203,8 @@ the countdown as static swaps and drops the explosion. The design is in
 ## Clippy
 
 `todo-clippy.html` puts an assistant behind the page. The design is in
-[CLIPPY.md](CLIPPY.md); two slices are built: peel and emerge, and walking.
+[CLIPPY.md](CLIPPY.md). Peel and emerge, walking, and the speaking policy are
+built; the brain is canned.
 
 ```html
 <clippy-peel>
@@ -250,11 +251,41 @@ controls. Set `debug` on the agent to draw the floors. The balloon is the
 element's own light DOM slotted into a real `<dialog>`, shown with
 `showPopover()`. A non-modal
 `dialog.show()` does not enter the top layer, only `showModal()` and popovers
-do, and modal would make the page inert; a popover also leaves focus alone,
-so a balloon cannot pull the caret out of an input. Methods: `summon()`,
+do, and modal would make the page inert. A plain popover leaves focus alone,
+but a `<dialog>` shown as one still runs the dialog focusing steps, so a
+volunteered balloon puts focus straight back where it was and cannot pull the
+caret out of an input. Methods: `summon()`,
 `dismiss()`, `toggle()`. Getters: `open`, `out`, `feet`, `anchor`. Events:
-`open` and `close`. Escape and the Close button dismiss: he leaps back to the
-corner, the fold shuts, and focus returns to whatever summoned him.
+`open` and `close`, each with `detail.kind` (`summoned` or `volunteered`) and
+`detail.id`. Escape and the Close button dismiss: he leaps back to the corner,
+the fold shuts, and focus returns to whatever summoned him.
+
+**Speaking unasked.** The page reports signals with `signal(name, context)`.
+`agent.brain` (any object with `suggest(signal, context)`; `cannedBrain(table)`
+from `js/clippy-brain.js` by default) turns a signal into a suggestion with an
+`id`, a `confidence` and a `value`. `agent.policy`, from `js/clippy-policy.js`,
+decides whether it may surface, and `agent.busy`, a function the page supplies,
+says whether the user is mid-action. When it passes, the corner folds and he
+speaks from behind it, with no walk and focus put back where it was, using the text of
+the `<template data-suggestion="id">` in his light DOM with `{placeholders}`
+filled from the context. The Close button (labelled No thanks) and Escape
+record a dismissal; a `[data-accept]` button inside the template records an
+acceptance and fires `clippy-accept` with the id and context; a tip nobody
+touches retires after fifteen seconds. `signal()` returns the policy's verdict
+synchronously, `{ allowed, reason, id }`, so a page can say why he stayed
+quiet, and `todo-clippy.html` does.
+
+The policy is pure and covered by `node --test`, with the clock and the
+storage injected. A suggestion must score (`confidence × value` against a
+threshold); the user must not be busy; there is a budget of three unsolicited
+appearances per session; each suggestion backs off when dismissed, doubling
+its cooldown and muting for good on the third; and a global patience is
+debited by every appearance and dismissal, regained slowly, and latches him
+quiet for the session at zero. Backoff and patience persist under
+`localStorage["canvas-clippy"]`; the session budget does not.
+`policy.reset()` forgets everything. On the todo page the signals are an
+empty submit, a refused save, and three or more done items, and the last
+one's tip carries a Clear completed button.
 
 `js/clippy-rig.js` paints the paperclip from a pose (`lean`, `brow`, `blink`,
 `squash`) and knows nothing about the page. `js/canvas-surface.js` is the
@@ -323,8 +354,8 @@ Node's built-in runner. No dependencies and no config. Keep the quotes: without
 the glob, `node --test js/` tries to execute `canvas-block.js` as a test file
 and it references `HTMLElement`, which does not exist in Node.
 
-That covers the trace schema, the todo store, the peel geometry and the
-route planner. Anything needing a DOM is
+That covers the trace schema, the todo store, the peel geometry, the route
+planner, the speaking policy and the brain. Anything needing a DOM is
 covered by `compare.html` in a browser, and by opening `todo.html`.
 
 ## Repo layout
@@ -352,6 +383,10 @@ js/clippy-geometry.js   the corner peel as numbers
 js/clippy-geometry.test.js  node --test coverage of the peel geometry
 js/clippy-surfaces.js   walkable surfaces and the route planner
 js/clippy-surfaces.test.js  node --test coverage of the planner
+js/clippy-policy.js     when he may speak unasked: budget, backoff, patience
+js/clippy-policy.test.js  node --test coverage of the policy
+js/clippy-brain.js      signal → suggestion; canned by default
+js/clippy-brain.test.js node --test coverage of the brain
 js/clippy-peel.js       <clippy-peel>: the corner folds back
 js/clippy-agent.js      <clippy-agent>: the paperclip and the balloon
 js/clippy-rig.js        paints a paperclip from a pose

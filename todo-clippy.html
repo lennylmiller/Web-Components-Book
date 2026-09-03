@@ -50,6 +50,21 @@
         </p>
         <p>I am standing on a real element's top edge. Delete it and I fall
           to the next one. Escape puts the corner back.</p>
+
+        <!-- What he says when nobody asked. Each id is a suggestion the brain
+             below can make; {placeholders} are filled from the signal's
+             context. Page-authored HTML, so the words are real text. -->
+        <template data-suggestion="invalid-submit">
+          <p>It looks like you're adding a todo. It needs some words first.</p>
+        </template>
+        <template data-suggestion="save-refused">
+          <p>Your browser refused to save the list. Private windows and full
+            storage do that. The list still works until you close the tab.</p>
+        </template>
+        <template data-suggestion="done-pile">
+          <p>You have {done} things done. Want me to clear them?</p>
+          <p><button type="button" data-accept>Clear completed</button></p>
+        </template>
       </clippy-agent>
 
     <h1>A todo list, painted</h1>
@@ -137,11 +152,30 @@
         balloon are the one thing on this page the canvas is not allowed to
         paint.
       </p>
+      <p>
+        He also speaks when nobody asked, and that is the part the original got
+        wrong. Three things on this page are signals: submitting an empty todo,
+        the browser refusing to save, and three or more things done. Each goes
+        to a brain (canned: a table in the script below) for a suggestion, and
+        then to a policy (<code>js/clippy-policy.js</code>, pure and tested)
+        that decides whether he may surface: the suggestion has to score, you
+        must not be mid-keystroke, he gets three unsolicited appearances a
+        session, each suggestion backs off when you send it away and is muted
+        for good the third time, and a global patience runs out. The backoff
+        and the patience persist in <code>localStorage</code>, because if they
+        reset on reload the original's reputation is rebuilt exactly. The line
+        below says what the policy last decided.
+      </p>
+      <p class="note toolbar">
+        <span id="clippy-status" aria-live="polite">Clippy has not had a reason to speak yet.</span>
+        <canvas-button id="forget" type="button">Forget me</canvas-button>
+      </p>
     </section>
     </clippy-peel>
 
     <script type="module">
       import { STORAGE_KEY, add, load, remove, save, toggle } from './js/todo-store.js';
+      import { cannedBrain } from './js/clippy-brain.js';
 
       await Promise.all(
         ['canvas-input', 'canvas-button', 'canvas-checkbox', 'canvas-paragraph',
@@ -162,6 +196,54 @@
       // Summoned mode: the user pressed Help, so there are no gates.
       help.addEventListener('click', () => clippy.toggle());
 
+      // Volunteered mode. The brain turns a signal into a suggestion with a
+      // confidence and a value; the policy inside the agent decides whether
+      // it may surface. The words live in the <template>s above.
+      let attempts = 0;
+      clippy.brain = cannedBrain({
+        'invalid-submit': () => ({ confidence: 0.9, value: Math.min(1, 0.5 + 0.2 * attempts) }),
+        'save-refused': { confidence: 1, value: 0.9 },
+        'done-pile': ({ done }) => (done >= 3 ? { confidence: 0.8, value: Math.min(1, done / 5) } : null),
+      });
+
+      // "Not mid-action": no keystroke in the input for a moment and a half.
+      let lastKey = -Infinity;
+      input.addEventListener('input', () => { lastKey = performance.now(); });
+      clippy.busy = () => performance.now() - lastKey < 1500;
+
+      const clippyStatus = document.querySelector('#clippy-status');
+      const reasons = {
+        ok: 'spoke up',
+        'no-suggestion': 'the brain had nothing to say',
+        'no-text': 'has no words for that suggestion',
+        open: 'was already talking',
+        muted: 'stays quiet: that suggestion was sent away three times and is muted',
+        backoff: 'stays quiet: that suggestion is backing off',
+        annoyed: 'stays quiet: patience is used up for this session',
+        budget: 'stays quiet: three unsolicited appearances is the session budget',
+        busy: 'stays quiet: you were typing',
+        score: 'stays quiet: not worth interrupting for',
+      };
+      const tell = (name, verdict) => {
+        const when = verdict.until ? ` until ${new Date(verdict.until).toLocaleTimeString()}` : '';
+        clippyStatus.textContent = `Clippy ${reasons[verdict.reason] ?? verdict.reason}${when} (signal: ${name}).`;
+      };
+      const signal = (name, context) => tell(name, clippy.signal(name, context));
+
+      // The classic. A submit that fails validation fires `invalid` at the
+      // painted input, the same event the browser uses for its own bubble.
+      input.addEventListener('invalid', () => { attempts++; signal('invalid-submit', { attempts }); });
+
+      clippy.addEventListener('clippy-accept', event => {
+        if (event.detail.id !== 'done-pile') return;
+        commit(todos.filter(todo => !todo.done), 'Cleared completed');
+      });
+
+      document.querySelector('#forget').addEventListener('click', () => {
+        clippy.policy.reset();
+        clippyStatus.textContent = 'Clippy forgot everything: budget, backoff and patience are fresh.';
+      });
+
       // The `debug` attribute lifts every real control to half opacity, so
       // the claim above can be checked by eye: the native text sits exactly
       // under the painted text, and the native caret under the painted one.
@@ -180,6 +262,9 @@
         const saved = save(localStorage, todos);
         render();
         status.textContent = saved ? message : `${message} (not saved: storage refused)`;
+        if (!saved) signal('save-refused', {});
+        const done = todos.filter(todo => todo.done).length;
+        if (saved && done >= 3) signal('done-pile', { done });
       };
 
       form.addEventListener('submit', event => {

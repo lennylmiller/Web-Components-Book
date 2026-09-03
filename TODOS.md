@@ -88,14 +88,21 @@ on `CanvasSurface`.
 
 ## Clippy
 
-### Volunteering and the brain are not built
-**Priority:** P2
-Peel, emerge and walk are built. Still to come: `clippy-policy.js` (the
-budget and backoff, clock and storage injected, `node --test`), the signals
-on `todo.html` that would feed it (an `invalid` submit, a refused save, a
-pile of done items), and the injected brain with canned responses. The
-balloon is positioned from his viewport rect on scroll and resize; CSS anchor
-positioning would do that for free once it is everywhere.
+### The brain is a table
+**Priority:** P3
+Every slice in `CLIPPY.md` is built. The brain is `cannedBrain(table)`, which
+is the design's default, and the interface is one method so a model can be
+handed in; nothing does yet, and nothing should without a way to run it
+without a network. The balloon is positioned from his viewport rect on scroll
+and resize; CSS anchor positioning would do that for free once it is
+everywhere.
+
+### The policy cannot tell a dismissal from an accident
+**Priority:** P3
+Escape anywhere on the page dismisses a volunteered tip and counts as a
+dismissal, so someone pressing Escape for another reason backs the suggestion
+off. A tip that retires untouched costs an appearance but no dismissal, which
+is right; Escape probably should sit between the two.
 
 ### The walk is a route player, not a rig with idles
 **Priority:** P3

@@ -44,6 +44,18 @@ the semantics, the canvas only paints.
   plus a fraction along it, so a reflow moves him with the page and a deleted
   row re-plans from where he stands. The sprite is moved by a transform and
   the only loop is the route itself. `debug` on the agent draws the floors.
+- **Clippy speaks unasked, carefully.** `js/clippy-policy.js` is the
+  interruption policy as a budget: a score threshold, a not-mid-action gate,
+  three unsolicited appearances a session, per-suggestion backoff that doubles
+  and mutes on the third dismissal, and a persisted patience that latches him
+  quiet. Clock and storage injected, under `node --test`. `js/clippy-brain.js`
+  turns a signal into a suggestion, canned by default and replaceable. The
+  agent gained `signal()`, `brain`, `policy` and `busy`; a volunteered tip
+  folds the corner and speaks from behind it without a walk or a focus
+  change, from a `<template data-suggestion>` in his light DOM.
+  `todo-clippy.html` wires an empty submit, a refused save and a pile of done
+  items to it, shows the policy's verdict on the page, and has a Forget me
+  button.
 - **Demolition.** Delete on `todo.html` is a painted 3-2-1 countdown, then
   three explosions across the row, then the item is gone. The countdown is an
   undo window and the blast is the receipt: a second click or Escape cancels,

@@ -17,10 +17,11 @@
  * The dialog is shown as a popover, not with show(). A non-modal dialog.show()
  * does not enter the top layer; only showModal() and popovers do, and modal
  * would make the page inert. showPopover() puts the balloon above everything
- * without a z-index, and unlike show() it does not move focus on its own — so
- * a balloon appearing while someone types cannot pull the caret out of the
- * input. Summoned mode moves focus to the balloon deliberately, because the
- * user asked.
+ * without a z-index. A plain popover leaves focus alone, but a <dialog> shown
+ * as one still runs the dialog focusing steps (Chrome does, measured), so a
+ * volunteered balloon puts focus straight back where it was: a tip appearing
+ * while someone types must not pull the caret out of the input. Summoned mode
+ * moves focus to the balloon deliberately, because the user asked.
  *
  * The popover is `manual`, not `auto`: an auto popover light-dismisses on any
  * outside pointerdown, so pressing the Help button that opened it would close
@@ -46,11 +47,25 @@
  * `debug` draws the floors. prefers-reduced-motion skips the fold, the walk
  * and the blink and goes straight to the balloon. `--clippy-height` is how
  * tall he stands (default 54% of the corner).
+ *
+ * Volunteering. The page reports signals with signal(name, context). The
+ * brain (canned by default, `agent.brain` to inject one) turns a signal into
+ * a suggestion; the policy (clippy-policy.js, persisted in localStorage)
+ * decides whether it may surface; and `agent.busy`, a function the page
+ * supplies, says whether the user is mid-action. When it passes, the corner
+ * folds and he speaks from behind it — no walk, no focus change — using the
+ * text of the <template data-suggestion="id"> in his light DOM. Close records
+ * a dismissal and backs that suggestion off; a [data-accept] button in the
+ * template records an acceptance and fires `clippy-accept`. A tip nobody
+ * touches retires on its own. signal() returns the policy's verdict, so a
+ * page can say why he stayed quiet.
  */
 
 import { CanvasSurface, px } from './canvas-surface.js';
 import { REST, mix, paintClippy } from './clippy-rig.js';
 import { planRoute, surfacesFrom } from './clippy-surfaces.js';
+import { createPolicy } from './clippy-policy.js';
+import { cannedBrain, fill } from './clippy-brain.js';
 
 const BLINK_EVERY = 5000;
 const BLINK_FOR = 120;
@@ -59,6 +74,7 @@ const HOP = 140;          // px, how far he can jump across or up
 const STRIDE_HZ = 6;      // steps per second, for the bob
 const DEFAULT_FLOORS = 'h1, h2, h3, p, li, form';
 const DEFAULT_TARGET = 'li, p';
+const RETIRE_MS = 15000;  // an untouched tip goes away on its own
 
 /** Standing behind an open corner, leaning in toward the page. */
 const STAND = Object.freeze({ ...REST, lean: -0.22 });
@@ -79,7 +95,6 @@ class ClippyAgent extends HTMLElement {
   #blink = 0;
   #blinkTimer = 0;
   #invoker = null;
-  #busy = null;
 
   // Out on the page.
   #mode = 'behind';           // 'behind' | 'front'
@@ -93,6 +108,17 @@ class ClippyAgent extends HTMLElement {
   #resizer = null;
   #mutations = null;
   #settleFrame = 0;
+
+  // Speaking without being asked.
+  #policy;
+  #brain = cannedBrain();
+  #tip;
+  #kind = null;               // 'summoned' | 'volunteered' while open
+  #suggestion = null;         // { id, context } while volunteered
+  #retire = 0;
+
+  /** Is the user mid-action? The page knows; the default never is. */
+  busy = () => false;
 
   constructor() {
     super();
@@ -125,7 +151,10 @@ class ClippyAgent extends HTMLElement {
         filter: drop-shadow(-1px 0 0 #8a8a8a);
       }
       ::slotted(p) { margin: 0 0 0.6rem; }
-      footer { display: flex; justify-content: flex-end; }
+      dialog.volunteered slot { display: none; }
+      .tip[hidden] { display: none; }
+      .tip p { margin: 0 0 0.6rem; }
+      footer { display: flex; justify-content: flex-end; gap: 0.5rem; }
       button { font: inherit; padding: 0.2em 0.8em; }
     `;
 
@@ -141,9 +170,27 @@ class ClippyAgent extends HTMLElement {
     this.#close.type = 'button';
     this.#close.textContent = 'Close';
     footer.append(this.#close);
-    this.#balloon.append(document.createElement('slot'), footer);
+    this.#tip = document.createElement('div');
+    this.#tip.className = 'tip';
+    this.#tip.hidden = true;
+    this.#balloon.append(this.#tip, document.createElement('slot'), footer);
 
-    this.#close.addEventListener('click', () => this.dismiss());
+    let storage = null;
+    try { storage = window.localStorage; } catch { /* no storage: the policy forgets on reload */ }
+    this.#policy = createPolicy({ storage });
+
+    this.#close.addEventListener('click', () => {
+      if (this.#kind === 'volunteered' && this.#suggestion) this.#policy.dismissed(this.#suggestion.id);
+      this.dismiss();
+    });
+    this.#tip.addEventListener('click', event => {
+      const accept = event.target.closest('[data-accept]');
+      if (!accept || !this.#suggestion) return;
+      const { id, context } = this.#suggestion;
+      this.#policy.accepted(id);
+      this.dispatchEvent(new CustomEvent('clippy-accept', { bubbles: true, detail: { id, context } }));
+      this.dismiss();
+    });
     this.#balloon.addEventListener('keydown', event => {
       if (event.key === 'Escape') { event.preventDefault(); this.dismiss(); }
     });
@@ -177,6 +224,9 @@ class ClippyAgent extends HTMLElement {
     this.#mutations?.disconnect();
     clearTimeout(this.#blinkTimer);
     this.#blinkTimer = 0;
+    clearTimeout(this.#retire);
+    this.#retire = 0;
+    removeEventListener('keydown', this.#onKey);
     cancelAnimationFrame(this.#settleFrame);
     this.#settleFrame = 0;
     this.#abort?.();
@@ -218,6 +268,40 @@ class ClippyAgent extends HTMLElement {
     return this.#mode === 'front';
   }
 
+  /** 'summoned' or 'volunteered' while the balloon is open, else null. */
+  get kind() {
+    return this.open ? this.#kind : null;
+  }
+
+  /** The speaking policy: budget, backoff and patience, persisted. */
+  get policy() {
+    return this.#policy;
+  }
+
+  /** What turns a signal into a suggestion. Hand in anything with suggest(). */
+  get brain() { return this.#brain; }
+  set brain(next) {
+    if (!next || typeof next.suggest !== 'function') throw new TypeError('a brain has suggest(signal, context)');
+    this.#brain = next;
+  }
+
+  /**
+   * Something happened on the page. Ask the brain for a suggestion, the
+   * policy for permission, and speak from the corner if both say yes. The
+   * verdict comes back synchronously; the appearance is asynchronous.
+   */
+  signal(name, context = {}) {
+    const suggestion = this.#brain.suggest(name, context);
+    if (!suggestion) return { allowed: false, reason: 'no-suggestion' };
+    if (this.open || this.#busy_) return { allowed: false, reason: 'open', id: suggestion.id };
+    const template = this.querySelector(`template[data-suggestion="${CSS.escape(suggestion.id)}"]`);
+    if (!template) return { allowed: false, reason: 'no-text', id: suggestion.id };
+    const verdict = this.#policy.consider({ ...suggestion, busy: Boolean(this.busy()) });
+    if (verdict.allowed) this.#volunteer(suggestion, template);
+    return { ...verdict, id: suggestion.id };
+  }
+
+
   /** The user asked. Fold the corner, come out, walk over, show the balloon. */
   async summon() {
     if (this.open) return;
@@ -228,24 +312,86 @@ class ClippyAgent extends HTMLElement {
       if (!this.isConnected) return;
       if (peel) await this.#comeOut();
       if (!this.isConnected || this.open) return;
+      this.#kind = 'summoned';
+      this.#suggestion = null;
+      this.#balloon.classList.remove('volunteered');
+      this.#tip.hidden = true;
+      this.#close.textContent = 'Close';
       this.#balloon.showPopover();
       this.#place();
       this.#listen();
       this.#close.focus();
-      this.dispatchEvent(new Event('open'));
+      this.dispatchEvent(new CustomEvent('open', { detail: { kind: 'summoned', id: null } }));
     });
   }
+
+  /**
+   * Nobody asked. Fold the corner and speak from behind it: no walk, and
+   * focus stays exactly where it was.
+   */
+  #volunteer(suggestion, template) {
+    return this.#run(async () => {
+      if (!this.isConnected || this.open) return;
+      const peel = this.peel;
+      await peel?.openPeel();
+      if (!this.isConnected || this.open) return;
+
+      const { id, context } = suggestion;
+      this.#kind = 'volunteered';
+      this.#suggestion = { id, context };
+      const content = template.content.cloneNode(true);
+      const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) node.data = fill(node.data, context);
+      this.#tip.replaceChildren(content);
+      this.#tip.hidden = false;
+      this.#balloon.classList.add('volunteered');
+      this.#close.textContent = 'No thanks';
+
+      // Nobody asked, so nobody's focus moves. The dialog focusing steps run
+      // on showPopover() for a <dialog>; undo them before the next paint.
+      const active = document.activeElement;
+      this.#balloon.showPopover();
+      if (document.activeElement !== active) {
+        if (active && active !== document.body) active.focus({ preventScroll: true });
+        else this.shadowRoot.activeElement?.blur();
+      }
+      this.#place();
+      this.#listen();
+      addEventListener('keydown', this.#onKey);
+      this.#policy.shown(id);
+      clearTimeout(this.#retire);
+      this.#retire = setTimeout(() => { if (this.#kind === 'volunteered') this.dismiss(); }, RETIRE_MS);
+      this.dispatchEvent(new CustomEvent('open', { detail: { kind: 'volunteered', id } }));
+    });
+  }
+
+  /** Escape from anywhere on the page sends a volunteered tip away. */
+  #onKey = event => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (this.#kind !== 'volunteered' || !this.open) return;
+    if (this.#suggestion) this.#policy.dismissed(this.#suggestion.id);
+    this.dismiss();
+  };
 
   /** Hide the balloon, go back behind the corner, fold it flat, hand focus back. */
   async dismiss() {
     if (!this.open) return;
     await this.#run(async () => {
+      const kind = this.#kind;
+      const id = this.#suggestion?.id ?? null;
       this.#unlisten();
+      removeEventListener('keydown', this.#onKey);
+      clearTimeout(this.#retire);
+      this.#retire = 0;
       this.#balloon.hidePopover();
-      this.dispatchEvent(new Event('close'));
-      const invoker = this.#invoker;
-      this.#invoker = null;
-      if (invoker?.isConnected) invoker.focus();
+      this.#kind = null;
+      this.#suggestion = null;
+      this.dispatchEvent(new CustomEvent('close', { detail: { kind, id } }));
+      if (kind === 'summoned') {
+        const invoker = this.#invoker;
+        this.#invoker = null;
+        if (invoker?.isConnected) invoker.focus();
+      }
       const peel = this.peel;
       if (peel) await this.#goBack();
       await peel?.closePeel();
@@ -258,12 +404,13 @@ class ClippyAgent extends HTMLElement {
 
   /** Serialise summon/dismiss so a double click cannot interleave them. */
   #run(step) {
-    const next = (this.#busy ?? Promise.resolve()).then(step).finally(() => {
-      if (this.#busy === next) this.#busy = null;
+    const next = (this.#busy_ ?? Promise.resolve()).then(step).finally(() => {
+      if (this.#busy_ === next) this.#busy_ = null;
     });
-    this.#busy = next;
+    this.#busy_ = next;
     return next;
   }
+  #busy_ = null;
 
   #listen() {
     addEventListener('scroll', this.#reposition, { passive: true });
