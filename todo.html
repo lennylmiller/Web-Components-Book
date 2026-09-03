@@ -21,6 +21,8 @@
       #list li {
         display: flex; align-items: center; gap: 0.6rem; list-style: none;
         padding: 0.35rem 0; border-bottom: 1px solid #eee;
+        /* The Delete countdown paints an absolute canvas over the row. */
+        position: relative;
       }
       /* Page rules beat the shadow :host margin, so the paragraph sits flush. */
       #list canvas-paragraph { flex: 1; margin: 0; }
@@ -108,6 +110,8 @@
 
     <script type="module">
       import { STORAGE_KEY, add, load, remove, save, toggle } from './js/todo-store.js';
+      import { DURATION, STEPS, TICK_HZ } from './js/demolition.js';
+      import { countdown } from './js/demolition-overlay.js';
 
       await Promise.all(
         ['canvas-input', 'canvas-button', 'canvas-checkbox', 'canvas-paragraph']
@@ -134,6 +138,11 @@
 
       let todos = load(localStorage);
 
+      // Rows mid-countdown, id -> cancel(). Never in `todos`, never in
+      // localStorage: a reload mid-countdown keeps the item, because you did
+      // not finish deleting it.
+      const pending = new Map();
+
       const commit = (next, message) => {
         if (next === todos) return;
         todos = next;
@@ -158,16 +167,66 @@
         const li = event.target.closest('li[data-id]');
         if (!li || event.target.localName !== 'canvas-checkbox') return;
         const todo = todos.find(item => item.id === li.dataset.id);
+        if (pending.has(todo.id)) {
+          // The countdown overlay owns this row, and ricochet() would put a
+          // second animation on the same paragraph's transform. Snap the box
+          // back and say why.
+          event.target.checked = todo.done;
+          status.textContent = `"${todo.text}" is being deleted. Cancel that first.`;
+          return;
+        }
         commit(toggle(todos, li.dataset.id), `${todo.done ? 'Reopened' : 'Done'}: "${todo.text}"`);
         celebrate(li, !todo.done);
       });
 
+      // Delete is a three-second countdown, and the countdown is an undo
+      // window: a second click cancels, Escape cancels, a reload cancels, and
+      // the item is not removed until the clock runs out. The numerals are
+      // painted (ornament); the announcement goes through #status (content),
+      // once at the start with the way out, once at the end.
       list.addEventListener('click', event => {
         const button = event.target.closest('canvas-button.delete');
         const li = button?.closest('li[data-id]');
         if (!li) return;
-        const todo = todos.find(item => item.id === li.dataset.id);
-        commit(remove(todos, li.dataset.id), `Deleted "${todo.text}"`);
+        const id = li.dataset.id;
+        if (pending.has(id)) {
+          pending.get(id)();
+          return;
+        }
+        ensureAudio();
+        const todo = todos.find(item => item.id === id);
+        const row = li.getBoundingClientRect();
+        const stop = countdown(li, {
+          from: button.getBoundingClientRect().left - row.left,
+          to: li.querySelector('canvas-checkbox').getBoundingClientRect().right - row.left,
+          duration: DURATION,
+          reducedMotion: reducedMotion.matches,
+          onStep: tick,
+          onDone: () => {
+            pending.delete(id);
+            // The row goes while focus is inside it. Move focus on purpose:
+            // the next row's Delete, or the input when this was the last row.
+            const next = li.nextElementSibling?.querySelector('canvas-button.delete') ?? input;
+            commit(remove(todos, id), `Deleted "${todo.text}"`);
+            next.focus();
+          },
+        });
+        pending.set(id, () => {
+          stop();
+          pending.delete(id);
+          update(li, todo);
+          status.textContent = `Kept "${todo.text}"`;
+        });
+        update(li, todo);
+        status.textContent = `Deleting "${todo.text}". Press Delete again or Escape to cancel.`;
+      });
+
+      // keydown is composed, so a press inside the button's shadow root
+      // arrives here retargeted to the host, and closest() finds the row.
+      list.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        const li = event.target.closest('li[data-id]');
+        if (li && pending.has(li.dataset.id)) pending.get(li.dataset.id)();
       });
 
       // Ticking a box plays a boing and sends the text on a ricochet: it
@@ -181,6 +240,17 @@
       // connect, and the rebounds are random so no two runs look alike.
       const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
       let audio;
+
+      // The context is created inside a user-gesture handler (a change or a
+      // click), which is what lets autoplay policy start it. Null when there
+      // is no Web Audio, and every sound is a no-op.
+      const ensureAudio = () => {
+        try {
+          audio ??= new (window.AudioContext || window.webkitAudioContext)();
+          if (audio.state === 'suspended') audio.resume();
+        } catch { audio = null; }
+        return audio;
+      };
 
       function celebrate(li, done) {
         boing(done);
@@ -249,8 +319,7 @@
       // which is a user gesture, so autoplay policy lets it start.
       function boing(down) {
         try {
-          audio ??= new (window.AudioContext || window.webkitAudioContext)();
-          if (audio.state === 'suspended') audio.resume();
+          if (!ensureAudio()) return;
           const t = audio.currentTime;
           const osc = audio.createOscillator();
           const wobble = audio.createOscillator();
@@ -282,6 +351,26 @@
         } catch { /* no Web Audio: the bounce still happens */ }
       }
 
+      // One short blip per numeral, rising in pitch across the three so the
+      // countdown tightens rather than ticks. The bang belongs to the second
+      // slice, and so does moving these into a file of their own.
+      function tick(step) {
+        try {
+          if (!ensureAudio()) return;
+          const t = audio.currentTime;
+          const osc = audio.createOscillator();
+          const gain = audio.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(TICK_HZ[STEPS - step] ?? TICK_HZ[0], t);
+          gain.gain.setValueAtTime(0.0001, t);
+          gain.gain.exponentialRampToValueAtTime(0.3, t + 0.005);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+          osc.connect(gain).connect(audio.destination);
+          osc.start(t);
+          osc.stop(t + 0.05);
+        } catch { /* no Web Audio: the countdown still runs */ }
+      }
+
       /** Reconcile the list by id, so a just-toggled checkbox keeps focus. */
       function render() {
         const seen = new Set();
@@ -297,6 +386,8 @@
           cursor = li.nextElementSibling;
           update(li, todo);
         }
+        // A row mid-countdown survives this only because its id is still in
+        // `todos`: pending state never reaches the store. Keep it that way.
         for (const li of [...list.children]) {
           if (!seen.has(li.dataset.id)) li.remove();
         }
@@ -311,7 +402,13 @@
 
         if (checkbox.checked !== todo.done) checkbox.checked = todo.done;
         checkbox.setAttribute('aria-label', `Mark "${todo.text}" ${todo.done ? 'not done' : 'done'}`);
-        del.setAttribute('aria-label', `Delete "${todo.text}"`);
+        // Mid-countdown the button's job is to cancel, so its name says so.
+        // render() calls this on every commit, so an add mid-countdown does
+        // not quietly turn the button back into Delete.
+        const cancelling = pending.has(todo.id);
+        const label = cancelling ? 'Cancel' : 'Delete';
+        if (del.textContent !== label) del.textContent = label;
+        del.setAttribute('aria-label', cancelling ? `Cancel deleting "${todo.text}"` : `Delete "${todo.text}"`);
         li.classList.toggle('done', todo.done);
 
         // A done item wraps its text in <s>. The strike-through is drawn by

@@ -81,6 +81,10 @@ static effect frame: `stop()` paints with `null` and erases the overlay.
 `xray.html` therefore calls `start()` and never stops, burning a core to display
 an unchanging picture. Needs a `paintOnce()` entry point, or a flag letting a
 time-independent effect run from a static paint.
+The Delete countdown on `todo.html` (`js/demolition-overlay.js`) is the second
+feature to route around the registry for this reason: it wanted a one-shot paint
+over the whole row and could not have one, so it is a separate canvas composed
+on `CanvasSurface`.
 
 ## Form controls
 
